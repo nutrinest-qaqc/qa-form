@@ -3,7 +3,7 @@
 Một trang Web, hai Database Supabase dùng chung (DB01, DB02). Địa chỉ: https://nutrinest-qaqc.github.io/qa-form/
 
 **Giai đoạn hiện tại: bản thử với dữ liệu giả, chưa vận hành chính thức.**
-Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, thư viện trường, cấu trúc danh mục, biểu mẫu và nhập thử, đồng bộ hai Database.
+Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, in PDF và xuất Excel một phiếu, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, thư viện trường, cấu trúc danh mục, biểu mẫu và nhập thử, đồng bộ hai Database.
 
 | Thư mục | Nội dung |
 |---|---|
@@ -43,3 +43,8 @@ Chỉ khóa **publishable** được ghi trong `docs/config.js`.
 3. DB02: Authentication → Sign In / Providers → Third-Party Auth → Custom OIDC, Issuer URL `https://<mã DB01>.supabase.co/auth/v1`.
 4. Ghi địa chỉ và khóa publishable vào `docs/config.js`; ghi địa chỉ trang Web vào `ORIGINS` của hàm `accounts`.
 5. Chạy `qaf.setup` ở hai project, tạo người quản trị đầu tiên tại DB01, đăng nhập, mở **Hai Database** và bấm **Ghép đôi**.
+
+## In PDF và xuất Excel
+
+- Trình duyệt tự tạo tệp từ nội dung Database trả về; không có bản nào được lưu trên máy chủ. Mỗi lần xuất ghi một dòng nhật ký.
+- PDF nhúng phông Noto Sans (`docs/fonts/`, giấy phép SIL Open Font License, xem `OFL-LICENSE.txt`), chỉ tải khi in PDF lần đầu.

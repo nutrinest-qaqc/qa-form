@@ -411,6 +411,17 @@ export async function recordPage(main, id, trial = null) {
       throw error;
     }
   };
+  // Tệp ghi đúng những gì đã lưu, nên lưu trước rồi mới xuất.
+  const exportFile = async (format) => {
+    if (!(await flush())) return say("Phiếu chưa lưu được nên chưa xuất tệp.", true);
+    setStatus("Đang tạo tệp…");
+    try {
+      const { download } = await import("./export.js");
+      say(`Đã tạo tệp ${await download(id, format)}. Xem trong thư mục tải về của máy.`);
+    } finally {
+      setStatus("");
+    }
+  };
   const actions = () => {
     const f = page.flags;
     const final = page.decision?.final_name ?? CONCLUSION[page.conclusion?.final] ?? "—";
@@ -488,7 +499,7 @@ export async function recordPage(main, id, trial = null) {
     fill(main, [
       trial ? h("header", { class: "card head" }, h("div", {}, h("h1", {}, `Nhập thử: ${page.form.code} — ${page.form.title}`), h("p", {}, `Biểu mẫu phiên bản ${page.form.version} · Không tạo phiếu, không lưu gì.`)), trial.bare ? null : h("nav", { class: "buttons" }, h("a", { href: `#/forms/${id}/trial`, class: "btn plain small" }, "Chọn đối tượng khác"), h("a", { href: `#/forms/${id}/look`, class: "btn plain small" }, "Xem bố cục"), h("a", { href: `#/forms/${id}`, class: "btn plain small" }, "Về biểu mẫu")))
       : h("header", { class: "card head" }, h("div", {}, h("h1", {}, `${page.form.code} — ${page.form.title}`), h("p", {}, h("b", {}, page.record), ` · Biểu mẫu phiên bản ${page.form.version} · Lập bởi ${page.author} · ${page.db} `, badge(page.status, page.status_name))),
-        h("nav", { class: "buttons" }, h("a", { href: `#/record/${id}/history`, class: "btn plain small" }, "Lịch sử và Revision"), page.revisions.length > 1 ? page.revisions.filter((r) => String(r.id) !== String(id)).map((r) => h("a", { href: `#/record/${r.id}`, class: "btn plain small" }, `${rev(r.rev)}: ${r.status_name}`)) : null)),
+        h("nav", { class: "buttons" }, h("a", { href: `#/record/${id}/history`, class: "btn plain small" }, "Lịch sử và Revision"), button("Xuất Excel", () => exportFile("xlsx"), { class: "plain small" }), button("Xuất PDF", () => exportFile("pdf"), { class: "plain small" }), page.revisions.length > 1 ? page.revisions.filter((r) => String(r.id) !== String(id)).map((r) => h("a", { href: `#/record/${r.id}`, class: "btn plain small" }, `${rev(r.rev)}: ${r.status_name}`)) : null)),
       page.data_use === "UAT" ? h("p", { class: "note" }, "Phiếu UAT, không dùng để quyết định lô hàng chính thức.") : null,
       page.flags.editable ? h("p", { class: "help" }, h("span", { class: "key need" }, "Vàng nhạt, có *"), " bắt buộc nhập trước khi nộp · ", h("span", { class: "key" }, "Trắng"), " không bắt buộc · ", h("span", { class: "key auto" }, "Xám"), " hệ thống tự điền") : null,
       trial && page.errors.length ? h("div", { class: "note bad", role: "alert" }, h("b", {}, "Cần sửa:"), h("ul", {}, page.errors.map((t) => h("li", {}, t)))) : null, notices(), groups(), lots(),
@@ -579,13 +590,13 @@ export async function restandardPage(main, id) {
 
 // ------------------------------------------------------------------ lịch sử
 const PART = {
-  status: "Trạng thái", standard: "Tiêu chuẩn", factory: "Nhà máy", package: "Đối tượng", reason: "Lý do", effects: "Kết quả bị bỏ", from: "Từ bản", by: "Thay bởi", std_state: "Tình trạng tiêu chuẩn", form_version: "Phiên bản biểu mẫu",
+  status: "Trạng thái", standard: "Tiêu chuẩn", factory: "Nhà máy", package: "Đối tượng", reason: "Lý do", effects: "Kết quả bị bỏ", from: "Từ bản", by: "Thay bởi", std_state: "Tình trạng tiêu chuẩn", format: "Loại tệp", form_version: "Phiên bản biểu mẫu",
   "fields.received_date": "Ngày nhận", "fields.received_time": "Giờ nhận", "fields.inspection_date": "Ngày kiểm tra", "fields.production_date": "Ngày sản xuất", "fields.received_qty": "Số lượng", "fields.qty_uom": "Đơn vị", "fields.supplier_org": "Nhà cung cấp",
   "fields.manufacturer_org": "Nhà sản xuất", "fields.lot_no": "Số lô", "fields.container_no": "Số container", "fields.coa_no": "Số COA", "fields.coa_issue_date": "Ngày COA", "fields.note": "Ghi chú", "fields.factory": "Nhà máy", "fields.package": "Đối tượng",
   "conclusion.final": "Kết luận", "conclusion.reason": "Lý do kết luận", "conclusion.suggested": "Gợi ý kết luận", "conclusion.acceptance_conditions": "Điều kiện chấp nhận", "conclusion.accepted_qty": "Số lượng chấp nhận", "conclusion.partial_scope": "Phạm vi chấp nhận", "conclusion.use_conditions": "Điều kiện sử dụng",
 };
 const LOT = { production_date: "ngày sản xuất", auto_lot: "số lô tự động", manufacturer_lot: "số lô nhà sản xuất", qty: "số lượng", uom: "đơn vị", expiry_date: "hạn sử dụng" };
-const VALUE = { ...STATUS, ...RESULT, ...CONCLUSION, EMPTY: "trống", "N/A": "N/A", OK: "Đã chọn", MISSING: "Chưa có", CONFLICT: "Xung đột" };
+const VALUE = { ...STATUS, ...RESULT, ...CONCLUSION, EMPTY: "trống", "N/A": "N/A", OK: "Đã chọn", MISSING: "Chưa có", CONFLICT: "Xung đột", "export xlsx": "Excel", "export pdf": "PDF" };
 // Tên dễ đọc cho một mục trong nhật ký; mục chỉ máy cần thì trả về rỗng.
 export function partName(key, names) {
   if (PART[key]) return PART[key];
@@ -598,7 +609,7 @@ export function partName(key, names) {
   return "";
 }
 const plain = (v) => (Array.isArray(v) ? v.map(plain).join(", ") : typeof v === "string" ? VALUE[v] ?? (/^\d{4}-\d\d-\d\d$/.test(v) ? day(v) : /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? time(v) : v) : words(v));
-const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu" };
+const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu", EXPORT: "Xuất tệp" };
 const words = (v) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 export async function historyPage(main, id) {
   const v = await call(dbOf(id), "qaf_record_history", { p_id: id });

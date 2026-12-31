@@ -4,6 +4,7 @@ import { DATABASES } from "./config.js";
 import { loadFake, randomPassword } from "./admin.js";
 import { ApiError, askToken, call, DB01, DB02, findRecord, healthAll, myWork, nudge, order, RecordList, rpc, send, setPassword } from "./router.js";
 import { ask, fill, button, h, table, time } from "./ui.js";
+import { loadFonts, recordPdf, recordXlsx } from "./export.js";
 
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
@@ -404,6 +405,17 @@ export async function checkPage(main, me) {
     const log = await must(T("đọc lịch sử"), as("thu.ql1", "qaf_record_history", { p_id: again.id }));
     note(T("nhật ký ghi lý do đổi tiêu chuẩn"), log.audit.some((a) => a.action === "STANDARD_CHANGE" && a.after?.reason));
     await finish(again.id);
+    // Tạo thật hai loại tệp từ dữ liệu của Database, chỉ không tải về máy.
+    for (const [format, start] of [["xlsx", "PK"], ["pdf", "%PDF-"]]) {
+      const data = await must(T(`lấy nội dung để xuất ${format}`), as("thu.gs1", "qaf_record_export", { p_id: again.id, p_format: format }));
+      const blob = format === "pdf" ? await recordPdf(data, await loadFonts()) : await recordXlsx(data);
+      note(T(`tạo được tệp ${format}`), (await blob.slice(0, start.length).text()) === start && blob.size > 4000 && data.label === again.record && data.indicators.length > 0 && data.confirms.length === 3 && data.data_use === "TEST", `${data.label}, ${Math.round(blob.size / 1024)} KB`);
+    }
+    await refused(T("loại tệp lạ bị từ chối"), as("thu.gs1", "qaf_record_export", { p_id: again.id, p_format: "docx" }), ["REFUSED"]);
+    const stranger = await outcome(rpc(db, null, "qaf_record_export", { p_id: again.id, p_format: "pdf" }));
+    note(T("khách chưa đăng nhập không xuất được"), [401, 403].includes(stranger.error?.status), stranger.error?.message ?? "Không bị từ chối");
+    const kept = await must(T("đọc lại lịch sử"), as("thu.ql1", "qaf_record_history", { p_id: again.id }));
+    note(T("mỗi lần xuất có một dòng nhật ký"), kept.audit.filter((a) => a.action === "EXPORT" && a.user === "thu.gs1").length === 2);
     v = await page(id);
     note(T("bản duyệt trước giữ nguyên tiêu chuẩn và số liệu"), v.status === "SUPERSEDED" && v.std.label === frozen.std.label && JSON.stringify([v.samples, v.lots, v.decision]) === JSON.stringify([frozen.samples, frozen.lots, frozen.decision]), v.std.label);
     return made.record.replace(/ .*$/, "");

@@ -3,7 +3,7 @@
 import { DATABASES } from "./config.js";
 import { loadFake, randomPassword } from "./admin.js";
 import { ApiError, askToken, call, DB01, DB02, findRecord, healthAll, myWork, nudge, order, RecordList, rpc, send, setPassword } from "./router.js";
-import { ask, fill, button, h, table } from "./ui.js";
+import { ask, fill, button, h, table, time } from "./ui.js";
 
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
@@ -209,7 +209,7 @@ export async function checkPage(main, me) {
       if (!String(error.message).startsWith("Dừng ở")) note("Kiểm tra bị dừng", false, error.message);
     } finally {
       if (Object.keys(people).length) await lock(people);
-      report.textContent = [`QA-FORM kiểm tra ONLINE ${new Date().toISOString()}`, summary.textContent, ...results.map(([g, n, d]) => `${g ? "ĐẠT" : "KHÔNG ĐẠT"} | ${n}${d ? ` | ${d}` : ""}`)].join("\n");
+      report.textContent = [`QA-FORM kiểm tra ONLINE ${time(new Date().toISOString())}`, summary.textContent, ...results.map(([g, n, d]) => `${g ? "ĐẠT" : "KHÔNG ĐẠT"} | ${n}${d ? ` | ${d}` : ""}`)].join("\n");
       report.hidden = false;
     }
   });

@@ -32,11 +32,16 @@ small { display: block; color: var(--soft); font-size: .84rem; }
 .narrow { max-width: 380px; margin: 24px auto; display: grid; gap: 10px; }
 input, select, textarea, button, .btn { font: inherit; }
 input:not([type=checkbox]):not([type=file]), select, textarea { width: 100%; padding: 6px 8px; border: 1px solid #8b98a5; border-radius: 4px; background: #fff; color: inherit; }
-.need > input:not([type=checkbox]):not([type=file]), .need > select, .need > textarea { background: var(--need); }
+.need > input:not([type=checkbox]):not([type=file]), .need > .dt > input.qdate:not(.wrong):not([type=checkbox]):not([type=file]), .need > select, .need > textarea { background: var(--need); }
 td.auto, .key.auto, .field.auto > b { background: var(--auto); }
 .field.auto > b { padding: 6px 8px; border-radius: 4px; font-weight: 500; }
 .key { display: inline-block; padding: 0 8px; border: 1px solid #8b98a5; border-radius: 4px; color: var(--ink); }
 .key.need { background: var(--need); }
+.dt { position: relative; display: block; min-width: 132px; }
+.dt > input.qdate:not([type=checkbox]):not([type=file]) { padding-right: 36px; }
+.dt > input.qdate.wrong:not([type=checkbox]):not([type=file]) { background: #fbe0de; border-color: var(--bad); }
+.dt > button { position: absolute; right: 1px; top: 1px; bottom: 1px; width: 34px; padding: 0; border: 0; background: none; color: var(--main); }
+.dt > input.pick:not([type=checkbox]):not([type=file]) { position: absolute; right: 0; bottom: 0; width: 34px; height: 2px; min-width: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 :focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
 button, .btn { display: inline-block; padding: 7px 14px; border: 1px solid var(--main); border-radius: 4px; background: var(--main); color: #fff; cursor: pointer; text-decoration: none; }
 button.plain, .btn.plain { background: #fff; color: var(--main); }
@@ -45,7 +50,7 @@ button:disabled { opacity: .5; cursor: wait; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fields, .filter { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; align-items: start; }
 .field { display: grid; gap: 3px; align-content: start; }
-.field > span { color: var(--soft); font-size: .88rem; }
+.field > span:first-child { color: var(--soft); font-size: .88rem; }
 .check { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
 fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 8px 0; }
 .scroll { overflow-x: auto; }

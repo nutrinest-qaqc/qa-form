@@ -1,7 +1,7 @@
 // Trang phiếu: dựng theo cấu hình biểu mẫu do Database gửi về, không có phần riêng cho từng biểu mẫu.
 // Màn hình chỉ hiển thị và gửi lại. Quyền, tiêu chuẩn, số mẫu, đánh giá và kết luận do Database quyết định.
 import { call, currentToken, dbOf, other } from "./router.js";
-import { $, ask, fill, badge, button, CONCLUSION, day, fail, field, h, LEVEL, lines, partial, RESULT, rev, say, select, STATUS, table, time } from "./ui.js";
+import { $, ask, fill, badge, button, CONCLUSION, dateBox, dateValue, day, fail, field, h, halfDate, isoOf, LEVEL, lines, partial, RESULT, rev, say, select, STATUS, table, time } from "./ui.js";
 
 const AUTOSAVE_MS = 2500;
 const PF = { "Đ": "PASS", D: "PASS", P: "PASS", "ĐẠT": "PASS", PASS: "PASS", K: "FAIL", F: "FAIL", "KHÔNG ĐẠT": "FAIL", FAIL: "FAIL", N: "N/A", NA: "N/A", "N/A": "N/A" };
@@ -54,18 +54,19 @@ export async function recordPage(main, id) {
   };
 
   // -------------------------------------------------------------- đọc nội dung đang có trên màn hình
+  const valueOf = (el) => (el.classList.contains("qdate") ? dateValue(el) : el.value.trim());
   const collect = () => {
     const out = { fields: {}, extra: {}, samples: {}, conds: {}, units: {} };
     for (const el of main.querySelectorAll("[data-g]")) {
       const { g, k, n } = el.dataset;
       if (g === "samples") (out.samples[k] ??= {})[n] = el.dataset.pf !== undefined ? el.dataset.pf : el.value.trim();
-      else out[g][k] = el.value.trim();
+      else out[g][k] = valueOf(el);
     }
     if (page.lots && page.flags.editable) {
       out.lots = {
         rows: [...main.querySelectorAll("tr[data-lot]")].map((tr, i) => ({
           n: i + 1, ...(tr.dataset.lot ? { id: tr.dataset.lot } : {}),
-          ...Object.fromEntries([...tr.querySelectorAll("[data-l]")].map((el) => [el.dataset.l, el.value.trim()])),
+          ...Object.fromEntries([...tr.querySelectorAll("[data-l]")].map((el) => [el.dataset.l, valueOf(el)])),
         })),
         del: gone,
       };
@@ -79,6 +80,7 @@ export async function recordPage(main, id) {
 
   // -------------------------------------------------------------- lưu
   async function send(auto) {
+    if (auto && !pending && halfDate()) { schedule(); return false; } // đang gõ dở một ngày: đợi gõ xong
     const content = collect();
     const text = JSON.stringify(content);
     if (!pending && text === saved) return true;
@@ -166,7 +168,8 @@ export async function recordPage(main, id) {
     const props = { data, oninput: changed, id: `f-${cell.group}-${cell.key}` };
     if (cell.options) return select([["", "— Chọn —"], ...cell.options], cell.value, props);
     if (cell.type === "pass_fail") return select([["", "— Chưa chọn —"], ["PASS", "Đạt"], ["FAIL", "Không đạt"]], cell.value, props);
-    if (cell.type === "date" || cell.type === "time") return h("input", { ...props, type: cell.type, value: cell.value });
+    if (cell.type === "date") return dateBox(cell.value, props);
+    if (cell.type === "time") return h("input", { ...props, type: "time", value: cell.value });
     if (cell.widget === "textarea" || cell.type === "longtext" || cell.key === "note") return h("textarea", { ...props, rows: "2" }, cell.value);
     const number = ["decimal", "int"].includes(cell.type);
     return h("input", { ...props, type: "text", value: cell.value, ...(number ? { inputmode: "decimal" } : {}) });
@@ -183,9 +186,10 @@ export async function recordPage(main, id) {
   const lotRow = (l = {}) => {
     const auto = h("output", {}, autoLot(l.pd));
     const { nsx, ml } = page.lots;
+    const date = (key, label, need, after) => h("td", { class: need ? "need" : "" }, dateBox(l[key], { data: { l: key }, "aria-label": label, oninput: (e) => { after?.(e.target.value); changed(); } }));
     const cell = (key, props, need) => h("td", { class: need ? "need" : "" }, h("input", { data: { l: key }, oninput: changed, value: l[key] ?? "", "aria-label": key, ...props }));
-    const tr = h("tr", { data: { lot: l.id ?? "" } }, cell("pd", { type: "date", oninput: (e) => { auto.textContent = autoLot(e.target.value); changed(); } }, nsx), h("td", { class: "auto" }, auto),
-      cell("ml", { type: "text", maxlength: "100" }, ml), cell("qty", { type: "text", inputmode: "decimal", class: "num" }, true), h("td", { class: "need" }, select([["", "—"], ...(page.lots.uoms ?? [])], l.uom ?? "", { data: { l: "uom" }, oninput: changed, "aria-label": "Đơn vị" })), cell("exp", { type: "date" }),
+    const tr = h("tr", { data: { lot: l.id ?? "" } }, date("pd", "Ngày sản xuất", nsx, (text) => { auto.textContent = autoLot(isoOf(text)); }), h("td", { class: "auto" }, auto),
+      cell("ml", { type: "text", maxlength: "100" }, ml), cell("qty", { type: "text", inputmode: "decimal", class: "num" }, true), h("td", { class: "need" }, select([["", "—"], ...(page.lots.uoms ?? [])], l.uom ?? "", { data: { l: "uom" }, oninput: changed, "aria-label": "Đơn vị" })), date("exp", "Hạn sử dụng", false),
       h("td", {}, h("button", { type: "button", class: "plain small", "aria-label": "Xóa dòng lô", onclick: () => { if (tr.dataset.lot) gone.push(tr.dataset.lot); tr.remove(); changed(); } }, "✕")));
     return tr;
   };
@@ -538,7 +542,7 @@ export function partName(key, names) {
   if (group === "extra") return a;
   return "";
 }
-const plain = (v) => (Array.isArray(v) ? v.map(plain).join(", ") : typeof v === "string" ? VALUE[v] ?? (/^\d{4}-\d\d-\d\d$/.test(v) ? day(v) : v) : words(v));
+const plain = (v) => (Array.isArray(v) ? v.map(plain).join(", ") : typeof v === "string" ? VALUE[v] ?? (/^\d{4}-\d\d-\d\d$/.test(v) ? day(v) : /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? time(v) : v) : words(v));
 const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu" };
 const words = (v) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 export async function historyPage(main, id) {

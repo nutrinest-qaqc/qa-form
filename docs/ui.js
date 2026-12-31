@@ -19,8 +19,34 @@ export const $ = (id) => document.getElementById(id);
 const pad = (n) => String(n).padStart(2, "0");
 export const rev = (n) => `R${pad(n)}`;
 export const day = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
-export const time = (iso) =>
-  iso ? new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+// Ngày giờ: dd/mm/yyyy HH:mm:ss, giờ Việt Nam, không phụ thuộc ngôn ngữ của trình duyệt.
+const CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+export const time = (iso) => (iso ? CLOCK.format(new Date(iso)).replace(",", "") : "");
+
+// Ô ngày dùng chung: luôn đọc và gõ dd/mm/yyyy (gõ liền 8 số cũng được); nút lịch điền vào cùng ô. Gửi đi dạng yyyy-mm-dd, Database kiểm tra lại.
+export function isoOf(text) {
+  const t = text.trim();
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(t);
+  const [d, mo, y] = m ? [m[3], m[2], m[1]] : (/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t) ?? /^(\d\d)(\d\d)(\d{4})$/.exec(t) ?? []).slice(1);
+  if (!y || y < 1900 || y > 2199) return "";
+  const date = new Date(Date.UTC(+y, mo - 1, +d));
+  return date.getUTCMonth() === mo - 1 && date.getUTCDate() === +d ? date.toISOString().slice(0, 10) : "";
+}
+export const dateValue = (el) => isoOf(el.value) || el.value.trim(); // ngày sai thì gửi nguyên chữ để Database báo lỗi
+export const halfDate = () => { const el = document.activeElement; return Boolean(el?.classList.contains("qdate") && el.value.trim() && !isoOf(el.value)); };
+export function dateBox(iso, { oninput, ...props } = {}) {
+  const mark = () => box.classList.toggle("wrong", Boolean(box.value.trim()) && !isoOf(box.value));
+  const tidy = () => { if (isoOf(box.value)) box.value = day(isoOf(box.value)); };
+  const box = h("input", { ...props, class: "qdate", type: "text", inputmode: "numeric", placeholder: "dd/mm/yyyy", maxlength: "10", autocomplete: "off", value: day(iso ?? ""),
+    oninput: (event) => {
+      if (event.inputType?.startsWith("insert") && /^(\d{2}|\d{2}\/\d{2})$/.test(box.value) && box.selectionStart === box.value.length) box.value += "/";
+      if (/^(\d{8}|\d{4}-\d\d-\d\d)$/.test(box.value)) tidy();
+      if (!box.value.trim() || isoOf(box.value)) { mark(); oninput?.(event); }
+    },
+    onchange: (event) => { tidy(); mark(); if (box.classList.contains("wrong")) oninput?.(event); } });
+  const pick = h("input", { type: "date", class: "pick", tabindex: "-1", "aria-hidden": "true", onchange: () => { if (pick.value) { box.value = day(pick.value); mark(); oninput?.({ target: box }); } } });
+  return h("span", { class: "dt" }, box, pick, h("button", { type: "button", "aria-label": "Mở lịch", tabindex: "-1", onclick: () => { pick.value = isoOf(box.value); if (pick.showPicker) pick.showPicker(); else pick.focus(); } }, "\u{1F4C5}"));
+}
 
 export const STATUS = {
   DRAFT: "Nháp", SUBMITTED: "Đã nộp", CHECKED: "Đã giám sát", APPROVED: "Đã phê duyệt",

@@ -1,5 +1,5 @@
 import { call, createRecord, DB01, findRecord, myWork, RecordList } from "./router.js";
-import { $, ask, fill, badge, button, CONCLUSION, day, field, h, partial, rev, say, select, STATUS, table, time } from "./ui.js";
+import { $, ask, fill, badge, button, CONCLUSION, dateBox, day, field, h, isoOf, partial, rev, say, select, STATUS, table, time } from "./ui.js";
 
 let choices = null;
 export const forgetChoices = () => (choices = null);
@@ -71,11 +71,13 @@ export async function recordsPage(main, query, me) {
   const pick = (name, options) => select(options, query.get(name) ?? "", { name });
   const form = h("form", { class: "filter", onsubmit: (event) => {
     event.preventDefault();
-    const q = new URLSearchParams([...new FormData(event.target)].filter(([, v]) => v !== ""));
+    const values = [...new FormData(event.target)].filter(([, v]) => v !== "").map(([k, v]) => [k, k === "from" || k === "to" ? isoOf(v) : v]);
+    if (values.some(([, v]) => v === "")) { say("Ngày không hợp lệ, hãy nhập dd/mm/yyyy (ví dụ 28/12/2026).", true); return; }
+    const q = new URLSearchParams(values);
     location.hash = `#/records?${q}`;
   } },
     field("Tìm", text("q", "Mã phiếu, tên, COA, container")), field("Lô", text("lot", "Mã lô hoặc số lô")),
-    field("Ngày nhận từ", h("input", { type: "date", name: "from", value: query.get("from") ?? "" })), field("đến", h("input", { type: "date", name: "to", value: query.get("to") ?? "" })),
+    field("Ngày nhận từ", dateBox(query.get("from"), { name: "from" })), field("đến", dateBox(query.get("to"), { name: "to" })),
     field("Nhà máy", pick("factory", of(["FAC"]))), field("Đối tượng", pick("object", of(["PKG", "MAT"]))), field("Nhà cung cấp", pick("supplier", of(["ORG"]))),
     field("Biểu mẫu", pick("form", [["", "Tất cả"], ...c.all_forms.map((f) => [f, f])])), field("Trạng thái", pick("status", [["", "Tất cả hiện hành"], ...Object.entries(STATUS)])),
     field("Kết luận", pick("conclusion", [["", "Tất cả"], ...Object.entries(CONCLUSION)])),

@@ -3,7 +3,7 @@
 Một trang Web, hai Database Supabase dùng chung (DB01, DB02).
 
 **Giai đoạn hiện tại: bản thử với dữ liệu giả, chưa vận hành chính thức.**
-Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, đồng bộ danh mục.
+Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, đồng bộ hai Database.
 
 | Thư mục | Nội dung |
 |---|---|
@@ -26,9 +26,15 @@ Chỉ khóa **publishable** được ghi trong `docs/config.js`.
 ## Đồng bộ danh mục
 
 - Danh mục, tiêu chuẩn, biểu mẫu, tài khoản và quyền chỉ sửa ở DB01. Mỗi lần sửa thành một gói có số thứ tự.
-- DB02 tự hỏi DB01 mỗi 5 phút, và ngay sau khi quản trị lưu tài khoản. Gói phải liền số, đúng mã kiểm tra; mỗi ngày so sánh toàn bộ một lần.
+- DB02 tự hỏi DB01 mỗi 5 phút, và ngay sau khi có người lưu tài khoản, danh mục hoặc tiêu chuẩn. Gói phải liền số, đúng mã kiểm tra; mỗi ngày so sánh toàn bộ một lần.
 - Gói sai hoặc thiếu thì DB02 ngừng nhận phiếu mới, phiếu cũ vẫn dùng được. Quản trị bấm **Gửi lại** hoặc **Chép lại toàn bộ** ở trang **Hai Database**.
 - Khóa ghép đôi do DB02 tự sinh khi quản trị bấm **Ghép đôi**; DB01 chỉ giữ mã băm.
+
+## Tiêu chuẩn và kế hoạch lấy mẫu
+
+- Mỗi thay đổi là một phiên bản: Nháp → Chờ duyệt → Đã phát hành. Bản đã phát hành bị khóa, muốn sửa thì tạo phiên bản mới; phiếu cũ giữ đúng phiên bản đã dùng.
+- Người soạn hoặc sửa một phiên bản không được tự phát hành phiên bản đó.
+- Số mẫu, Ac, Re của AQL do hệ thống tra từ bộ bảng đã phát hành; hệ thống không tự đặt số liệu.
 
 ## Cài đặt hai project mới
 

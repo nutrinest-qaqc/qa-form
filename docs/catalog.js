@@ -7,7 +7,7 @@ const STATUSES = [["ACTIVE", "Đang dùng"], ["DRAFT", "Nháp"], ["INACTIVE", "T
 const SIDES = [["SUPPLIER", "Nhà cung cấp"], ["MANUFACTURER", "Nhà sản xuất"]];
 const PAGE = 50;
 const today = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10); // ngày Việt Nam
-const url = (path, values = {}) => {
+export const url = (path, values = {}) => {
   const q = new URLSearchParams(Object.entries(values).filter(([, v]) => v !== "" && v !== null && v !== undefined));
   return `#/${path}${q.size ? `?${q}` : ""}`;
 };
@@ -15,17 +15,21 @@ const to = (code, text) => h("a", { href: `#/master/${code}` }, text ?? code);
 const may = (me, perm) => me.perms.includes(`masterdata.${perm}`);
 
 // Lưu ở DB01 xong thì chuyển ngay sang DB02 và nói rõ kết quả.
-async function saved(text) {
+export async function saved(text, warning) {
   forgetChoices();
   const both = await nudge();
-  say(both ? `${text} Có hiệu lực trên cả hai Database.` : `${text} DB02 chưa nhận được, sẽ tự lấy trong vài phút.`, !both);
+  say([text, both ? "Có hiệu lực trên cả hai Database." : "DB02 chưa nhận được, sẽ tự lấy trong vài phút.", warning].filter(Boolean).join(" "), !both || Boolean(warning));
 }
 
 // ------------------------------------------------------------------ rời trang khi đang nhập dở
 let typing = null;
+export const guard = (dirty) => (typing = dirty); // hàm trả lời “còn phần chưa lưu không”
+let sending = null;
+export const during = (work) => (sending = work); // rời trang đúng lúc đang lưu thì chờ lưu xong rồi mới hỏi
 export const leaveCatalog = async () => {
+  await sending?.catch(() => null);
   if (!typing?.()) return true;
-  const answer = await ask({ title: "Danh mục chưa lưu", messages: ["Rời trang bây giờ sẽ mất phần vừa nhập."], choices: [["go", "Rời trang, bỏ phần vừa nhập"]], closeText: "Ở lại" });
+  const answer = await ask({ title: "Có phần chưa lưu", messages: ["Rời trang bây giờ sẽ mất phần vừa nhập."], choices: [["go", "Rời trang, bỏ phần vừa nhập"]], closeText: "Ở lại" });
   if (answer) typing = null;
   return Boolean(answer);
 };
@@ -34,12 +38,12 @@ addEventListener("beforeunload", (event) => { if (typing?.()) event.preventDefau
 // ------------------------------------------------------------------ danh sách
 const tabs = (types, now, me) => h("nav", { class: "tabs" }, types.map((t) => h("a", { href: url("master", { type: t.type }), class: t.type === now ? "tab on" : "tab" }, t.name)),
   may(me, "view_masterrelation") ? h("a", { href: "#/links", class: now ? "tab" : "tab on" }, "Liên kết NCC/NSX") : null);
-const pager = (v, path, values) => {
+export const pager = (v, path, values) => {
   const last = Math.max(1, Math.ceil(v.total / v.limit));
   const go = (n, text) => h("a", { href: url(path, { ...values, page: n > 1 ? n : "" }), class: "btn plain small" }, text);
   return h("p", { class: "buttons" }, v.page > 1 ? go(v.page - 1, "‹ Trước") : null, last > 1 ? h("span", { class: "count" }, `Trang ${v.page}/${last}`) : null, v.page < last ? go(v.page + 1, "Sau ›") : null);
 };
-const filterForm = (path, fixed, ...children) => h("form", { class: "filter", onsubmit: (event) => {
+export const filterForm = (path, fixed, ...children) => h("form", { class: "filter", onsubmit: (event) => {
   event.preventDefault();
   location.hash = url(path, { ...fixed, ...Object.fromEntries(new FormData(event.target)) });
 } }, children, h("p", { class: "buttons" }, h("button", {}, "Tìm"), h("a", { href: url(path, fixed), class: "btn plain" }, "Bỏ lọc")));
@@ -175,7 +179,7 @@ export async function masterForm(main, key, query) {
       const plain = Object.fromEntries(["name", "short_name", "external_code", "status", "valid_from", "valid_to", "note", ...(group ? ["group"] : [])].map((k) => [k, t[k]]));
       let r;
       try {
-        r = await call(DB01, "qaf_master_save", { p: { ...key, ...plain, row_version: form.row_version, attrs: part("attr_"), values: part("x_"), schema: form.schema, apply: form.apply, keep: Boolean(t.keep) } });
+        r = await during(call(DB01, "qaf_master_save", { p: { ...key, ...plain, row_version: form.row_version, attrs: part("attr_"), values: part("x_"), schema: form.schema, apply: form.apply, keep: Boolean(t.keep) } }));
       } catch (e) {
         if (e.code === "REDRAW") return again();
         if (e.code === "FIELDS" && e.details) {
@@ -188,7 +192,7 @@ export async function masterForm(main, key, query) {
       }
       typing = null;
       await saved(`Đã lưu ${r.code} — ${r.name}.`);
-      location.hash = `#/master/${r.code}`;
+      if (main.isConnected) location.hash = `#/master/${r.code}`;
       return undefined;
     };
     const keepError = h("small", { class: "bad", role: "alert" });

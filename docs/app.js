@@ -4,6 +4,7 @@ import { historyPage, leaveRecord, openRecord, recordPage, restandardPage } from
 import { accountsPage, passwordPage, systemPage } from "./admin.js";
 import { checkPage } from "./check.js";
 import { leaveCatalog, linksPage, masterForm, masterList, masterPage } from "./catalog.js";
+import { lineForm, resolvePage, samplingForm, samplingList, samplingPage, standardForm, standardList, standardPage, trialPage } from "./standards.js";
 import { $, button, fail, field, h, say } from "./ui.js";
 
 const main = $("main");
@@ -44,7 +45,7 @@ async function count() {
 function menu() {
   const item = (href, ...text) => h("a", { href }, ...text);
   $("top").replaceChildren(h("nav", {}, me.perms.includes("iqc.view_iqcrecord") ? [item("#/work", "Công việc của tôi ", badge), item("#/records", "Phiếu kiểm tra"), button("Mở theo mã", openCode, { class: "link" })] : null,
-    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, item("#/system", "Hai Database")),
+    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("standards.view_standardset") ? item("#/standards", "Tiêu chuẩn") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, item("#/system", "Hai Database")),
   h("nav", {}, h("span", { title: me.roles.join(", ") }, me.name), item("#/password", "Đổi mật khẩu"), button("Đăng xuất", async () => {
     if (!(await leaveRecord() && await leaveCatalog())) return;
     await signOut();
@@ -86,7 +87,7 @@ async function route() {
   current = hash;
   const turn = ++drawing;
   const [path, query = ""] = hash.slice(2).split("?");
-  const [page, id, part] = path.split("/");
+  const [page, id, part, sub] = path.split("/");
   const q = new URLSearchParams(query);
   const target = h("div"); // vẽ vào vùng riêng rồi mới đưa lên: trang mở chậm không đè lên trang mới
   const view = {
@@ -94,6 +95,14 @@ async function route() {
     records: () => recordsPage(target, q, me),
     record: () => ({ history: () => historyPage(target, id), restandard: () => restandardPage(target, id) })[part]?.() ?? recordPage(main, id),
     master: () => (!id ? masterList(target, q, me) : id === "new" ? masterForm(target, { type: part ?? "" }, q) : part === "edit" ? masterForm(target, { code: id }, q) : masterPage(target, id, me)),
+    standards: () => {
+      if (!id) return standardList(target, q);
+      if (id === "resolve") return resolvePage(target, q);
+      if (id === "new") return standardForm(target, q.get("copy") ? { copy: q.get("copy") } : {});
+      const key = { edit: { id: Number(id) }, clone: { set: Number(q.get("set")), clone: id }, name: { name: Number(q.get("set")) } }[part];
+      return key ? standardForm(target, key) : part === "line" ? lineForm(target, id, sub ?? "new") : part === "trial" ? trialPage(target, id) : standardPage(target, id);
+    },
+    sampling: () => (!id ? samplingList(target, q) : id === "new" ? samplingForm(target, {}) : part === "edit" ? samplingForm(target, { id: Number(id) }) : part === "clone" ? samplingForm(target, { set: Number(q.get("set")), clone: id }) : samplingPage(target, id)),
     links: () => linksPage(target, q, me),
     accounts: () => accountsPage(target, me),
     system: () => systemPage(target, me),
@@ -115,7 +124,7 @@ async function route() {
   } finally {
     if (turn === drawing) main.classList.remove("busy");
   }
-  for (const a of $("top").querySelectorAll("a")) a.classList.toggle("on", a.getAttribute("href") === `#/${page}`);
+  for (const a of $("top").querySelectorAll("a")) a.classList.toggle("on", a.getAttribute("href") === `#/${{ sampling: "standards", links: "master" }[page] ?? page}`);
 }
 
 addEventListener("hashchange", () => route().catch(fail));

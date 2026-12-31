@@ -1,5 +1,5 @@
 // Kiểm tra tự động trên hai Database thật, chỉ với dữ liệu giả. Chỉ người quản lý tài khoản chạy được, và chỉ khi Database còn ở giai đoạn thử.
-// Tạo năm tài khoản thử với mật khẩu ngẫu nhiên không hiện ra và không lưu; chạy xong thì khóa cả năm.
+// Tạo sáu tài khoản thử với mật khẩu ngẫu nhiên không hiện ra và không lưu; chạy xong thì khóa cả sáu.
 import { DATABASES } from "./config.js";
 import { loadFake, randomPassword } from "./admin.js";
 import { ApiError, askToken, call, DB01, DB02, findRecord, healthAll, myWork, nudge, order, RecordList, rpc, send, setPassword } from "./router.js";
@@ -8,6 +8,7 @@ import { ask, fill, button, h, table, time } from "./ui.js";
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
   "thu.pd1": ["Người phê duyệt thử", ["QAF_APPROVER"], ["APPROVE"]], "thu.ql1": ["Người mở lại thử", ["QAF_QA_MANAGER"], ["REOPEN"]],
+  "thu.tc1": ["Người soạn tiêu chuẩn thử", ["QAF_STANDARD_AUTHOR"], []],
 };
 const OBJECT = "MAT-900001";
 const FORM = "QC-BM-05";
@@ -139,6 +140,79 @@ export async function checkPage(main, me) {
     note(T("hai Database giống nhau sau các thay đổi"), both && JSON.stringify(copy.value?.links) === JSON.stringify(last.links) && copy.value?.status === "RETIRED");
   }
 
+  // Tiêu chuẩn và lấy mẫu: soạn, gửi duyệt, phát hành, phiên bản mới, thu hồi. Chỉ dùng một bao bì giả riêng nên không đụng tiêu chuẩn đang có.
+  async function standards(people) {
+    const T = (name) => `Tiêu chuẩn: ${name}`;
+    const as = (who, fn, p, db = DB01) => rpc(db, people[who].token, fn, fn === "qaf_standard" || fn === "qaf_sampling" ? { p_id: p } : { p });
+    const [author, boss] = ["thu.tc1", "thu.ql1"];
+    const mark = Date.now();
+    const iso = (days) => new Date(mark + 7 * 3600000 + days * 86400000).toISOString().slice(0, 10);
+    const step = async (kind, id, action, who, more = {}) => as(who, `qaf_${kind}_action`, { id, action, row_version: (await as(who, `qaf_${kind}`, id)).row_version, ...more });
+
+    const info = { version_label: "V1", valid_from: iso(0), source_reference: "Dữ liệu giả của phép thử tự động, không phải tiêu chuẩn thật" };
+    const set = await must(T("tạo bộ bảng AQL giả"), as(author, "qaf_sampling_save", { ...info, name: `Bộ bảng thử tự động FAKE ${mark}`, inspection_mode: "NORMAL" }));
+    const tables = async (op, data) => as(author, "qaf_sampling_tables", { id: set.id, op, data, row_version: (await as(author, "qaf_sampling", set.id)).row_version });
+    await must(T("nhập Bảng 1"), tables("add_letters", "A 2\nB 3\nC 5"));
+    await must(T("nhập mức AQL"), tables("add_levels", "1"));
+    await refused(T("bảng còn ô trống thì không gửi duyệt được"), step("sampling", set.id, "submit", author), ["REFUSED"]);
+    const cells = (await as(author, "qaf_sampling", set.id)).cells.map(([x]) => x.id);
+    await must(T("nhập Bảng 2, có ô chuyển mã"), tables("cells", Object.fromEntries(cells.map((id, i) => [id, ["0/1", "→C", "0/1"][i]]))));
+    await must(T("gửi duyệt bộ bảng"), step("sampling", set.id, "submit", author));
+    await refused(T("người soạn không tự duyệt được"), step("sampling", set.id, "approve", author), ["NOT_ALLOWED"]);
+    await must(T("người khác phát hành bộ bảng"), step("sampling", set.id, "approve", boss));
+    await refused(T("bộ bảng đã phát hành không sửa được"), tables("add_letters", "D 8"), ["STALE"]);
+
+    const { groups } = await call(DB01, "qaf_master_form", { p: { type: "PKG" } });
+    const shape = await call(DB01, "qaf_master_form", { p: { type: "PKG", group: groups[0][0] } });
+    const item = { group: groups[0][0], schema: shape.schema, values: Object.fromEntries(shape.fields.map((f) => [f.key, f.options?.[0]?.[0] ?? "1"])), name: `Bao bì thử tiêu chuẩn FAKE ${mark}` };
+    const object = await must(T("thêm bao bì giả để áp dụng"), call(DB01, "qaf_master_save", { p: { ...item, type: "PKG", status: "ACTIVE" } }));
+    const values = { ...info, name: `Tiêu chuẩn thử tự động FAKE ${mark}`, group: "STD02", object: object.code, nsx_rule: "REQUIRED", mfr_lot_rule: "OPTIONAL" };
+    await refused(T("người kiểm tra không soạn được"), as("thu.kt1", "qaf_standard_save", { values }), ["NOT_ALLOWED"]);
+    await refused(T("thiếu nguồn và sai ngày bị từ chối"), as(author, "qaf_standard_save", { values: { ...values, source_reference: "", valid_from: "31/02/2027" } }), ["FIELDS"]);
+    const made = await must(T("tạo bộ tiêu chuẩn"), as(author, "qaf_standard_save", { values }));
+    const form = await must(T("mở màn hình chỉ tiêu"), as(author, "qaf_standard_line_form", { id: made.id }));
+    const [first, second] = form.indicators.map(([c]) => c);
+    const unit = form.units[0][0];
+    const line = (row_version, more) => as(author, "qaf_standard_line_save", { id: made.id, row_version, values: { indicator: first, condition_type: "RANGE_MINMAX", uom: unit, limit_min: "1,5", limit_max: "2.5", display_decimals: "1", sampling: "SM02", aql_set: String(set.id), code_letter: "B", aql: "1", sample_uom: unit, required_for_approval: true, ...more } });
+    await refused(T("giới hạn dưới lớn hơn giới hạn trên bị từ chối"), line(form.row_version, { limit_min: "9" }), ["REFUSED"]);
+    const pair = await Promise.all([outcome(line(form.row_version, {})), outcome(line(form.row_version, { indicator: second }))]);
+    note(T("hai cửa sổ lưu cùng lúc: một bên lưu, bên kia được báo"), pair.filter((x) => x.value).length === 1 && pair.filter((x) => x.error?.code === "CHANGED").length === 1, pair.map((x) => x.value ? "đã lưu" : x.error.message).join("; "));
+    let v = await as(author, "qaf_standard", made.id);
+    await must(T("thêm chỉ tiêu định tính, lấy mẫu cố định"), line(v.row_version, { indicator: v.lines[0].code === first ? second : first, condition_type: "QUALITATIVE", criterion_text: "Không rách FAKE", sampling: "SM01", fixed_n: "2", accept_rule: "ALL" }));
+    v = await as(author, "qaf_standard", made.id);
+    note(T("số mẫu, Ac, Re do hệ thống tra, mã B chuyển sang C"), v.lines[0].sampling.includes("5") && v.lines.length === 2, v.lines.map((l) => `${l.limits}: ${l.sampling}`).join("; "));
+    await must(T("gửi duyệt"), step("standard", made.id, "submit", author));
+    await refused(T("người soạn không tự phát hành được"), step("standard", made.id, "approve", author), ["NOT_ALLOWED"]);
+    await must(T("trả lại có lý do"), step("standard", made.id, "return", boss, { reason: "Thử trả lại" }));
+    await must(T("gửi duyệt lần hai"), step("standard", made.id, "submit", author));
+    await must(T("người khác phát hành"), step("standard", made.id, "approve", boss));
+    await refused(T("tiêu chuẩn đã phát hành không sửa được"), line(undefined, {}), ["STALE"]);
+    const numeric = v.lines.find((l) => l.result === "NUMERIC");
+    const trial = await must(T("thử đánh giá"), as(author, "qaf_standard_trial", { id: made.id, values: Object.fromEntries(v.lines.map((l) => [l.id, l === numeric ? "1,5; 2; 2; 2; 2,6" : ["2", "", ""]])) }));
+    note(T("một mẫu vượt giới hạn: không đạt; giá trị đúng giới hạn: đạt"), trial.rows.find((x) => x.line === numeric.id).result === "FAIL" && trial.rows.find((x) => x.line === numeric.id).cells[0][1] === "PASS" && trial.rows.find((x) => x.line !== numeric.id).result === "PASS", trial.note);
+
+    note(T("DB02 nhận bản vừa phát hành"), await nudge());
+    const chosen = await must(T("DB02 tự chọn đúng tiêu chuẩn"), as(author, "qaf_standard_resolve", { object: object.code, on: iso(0) }, DB02));
+    note(T("DB02 chọn đúng phiên bản"), chosen.state === "OK" && chosen.version.id === made.id, chosen.state);
+    await refused(T("DB02 không cho sửa tại chỗ"), as(author, "qaf_standard_save", { values }, DB02), ["CORE_READ_ONLY"]);
+    for (const fn of ["qaf_standards", "qaf_sampling_list"]) { const guest = await outcome(rpc(DB01, null, fn, { p: {} })); note(T(`khách chưa đăng nhập bị từ chối (${fn})`), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối"); }
+
+    const next = await must(T("tạo phiên bản 2 từ phiên bản 1"), as(author, "qaf_standard_save", { set: v.set, clone: String(made.id), values: { ...info, version_label: "V2", valid_from: iso(1) } }));
+    await must(T("gửi duyệt phiên bản 2"), step("standard", next.id, "submit", author));
+    await refused(T("phát hành phiên bản 2 phải đồng ý kết thúc phiên bản 1"), step("standard", next.id, "approve", boss), ["REFUSED"]);
+    await must(T("phát hành phiên bản 2"), step("standard", next.id, "approve", boss, { end_previous: true }));
+    const old = await as(boss, "qaf_standard", made.id);
+    note(T("phiên bản 1 kết thúc đúng ngày, nội dung giữ nguyên"), old.to === iso(0) && JSON.stringify(old.lines.map((l) => [l.limits, l.sampling])) === JSON.stringify(v.lines.map((l) => [l.limits, l.sampling])), `đến ${old.to}`);
+    await refused(T("bộ bảng đang được dùng thì không thu hồi được"), step("sampling", set.id, "withdraw", boss, { reason: "Dọn sau khi thử" }), ["REFUSED"]);
+    for (const id of [next.id, made.id]) await must(T(`thu hồi ${id === made.id ? "phiên bản 1" : "phiên bản 2"}`), step("standard", id, "withdraw", boss, { reason: "Dọn sau khi thử" }));
+    await must(T("thu hồi bộ bảng"), step("sampling", set.id, "withdraw", boss, { reason: "Dọn sau khi thử" }));
+    await must(T("ngừng hẳn bao bì thử"), call(DB01, "qaf_master_save", { p: { ...item, code: object.code, row_version: 1, status: "RETIRED" } }));
+    const both = await nudge();
+    const [one, two] = await Promise.all([DB01, DB02].map((db) => as(boss, "qaf_standard", made.id, db)));
+    note(T("hai Database giống nhau sau các thay đổi"), both && one.status === "SUPERSEDED" && JSON.stringify([one.lines, one.scopes, one.versions, one.snapshot]) === JSON.stringify([two.lines, two.scopes, two.versions, two.snapshot]), one.label);
+    note(T("lịch sử ghi lý do thu hồi và trả lại"), one.history.filter((x) => x.after?.reason).length === 2, `${one.history.length} dòng`);
+  }
+
   async function flow(db, people) {
     const T = (name) => `${db.name}: ${name}`;
     const as = (who, fn, args) => rpc(db, people[who].token, fn, args);
@@ -234,7 +308,7 @@ export async function checkPage(main, me) {
   }
 
   const run = button("Chạy kiểm tra", async () => {
-    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 5 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, tạo 1 bao bì giả trong danh mục và 1 phiếu giả ở mỗi Database, rồi khóa 5 tài khoản đó.", "Các phiếu giả đã duyệt được giữ lại, không xóa. Bao bì giả được chuyển sang Ngừng hẳn."], choices: [["ok", "Đồng ý, chạy"]] });
+    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 6 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, thu.tc1, tạo 2 bao bì giả, 1 bộ bảng lấy mẫu giả, 1 bộ tiêu chuẩn giả và 1 phiếu giả ở mỗi Database, rồi khóa 6 tài khoản đó.", "Các phiếu giả đã duyệt được giữ lại, không xóa. Bao bì giả được chuyển sang Ngừng hẳn; tiêu chuẩn và bộ bảng giả được thu hồi."], choices: [["ok", "Đồng ý, chạy"]] });
     if (!yes) return;
     results.length = 0;
     body.replaceChildren();
@@ -245,6 +319,7 @@ export async function checkPage(main, me) {
       people = await team();
       await passwords(people);
       await catalog(people);
+      await standards(people);
       const codes = [];
       for (const db of DATABASES) codes.push(await flow(db, people));
       await combined(codes);

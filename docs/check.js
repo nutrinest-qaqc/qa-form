@@ -11,13 +11,23 @@ import { merge } from "./dashboard.js";
 import { newKey, readKey, readPack, shaText } from "./pack.js";
 import { checkRestore, importArchive, makeArchive, makeBackup, mergeArchives, openBackup, previewArchive, sendBy } from "./lifecycle.js";
 
-const TEAM = {
+export const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
   "thu.pd1": ["Người phê duyệt thử", ["QAF_APPROVER"], ["APPROVE"]], "thu.ql1": ["Người mở lại thử", ["QAF_QA_MANAGER", "QAF_FIELD_ADMIN", "QAF_SCHEMA_ADMIN"], ["REOPEN"]],
   "thu.tc1": ["Người soạn thử", ["QAF_STANDARD_AUTHOR", "QAF_FIELD_ADMIN", "QAF_FIELD_AUTHOR", "QAF_SCHEMA_ADMIN", "QAF_FORM_AUTHOR", "QAF_FORM_RELEASER", "QAF_ARCHIVE"], []],
 };
 const OBJECT = "MAT-900001";
 const FORM = "QC-BM-05";
+
+// Tạo hoặc mở khóa một tài khoản thử với mật khẩu ngẫu nhiên rồi đăng nhập bằng tài khoản đó.
+export async function openAccount(username, accounts, factory, must = (_, promise) => promise) {
+  const [display_name, groups, duties] = TEAM[username], old = accounts.find((a) => a.username === username), password = randomPassword();
+  const saved = await must(`Tạo và phân quyền ${username}`, call(DB01, "qaf_account_save", { p: { ...(old ? { id: old.id } : { username }), display_name, job_title: "Tài khoản thử FAKE", active: true, uat_only: false, groups, factories: Object.fromEntries(duties.map((d) => [d, [factory.code]])) } }));
+  await must(`Đặt mật khẩu tạm cho ${username}`, setPassword(username, password));
+  const answer = await must(`${username} đăng nhập được`, askToken(username, password));
+  return { id: saved.id, password, display_name, groups, factories: saved.factories, token: answer.access_token, answer };
+}
+export const lockAccount = (p) => call(DB01, "qaf_account_save", { p: { id: p.id, display_name: p.display_name, job_title: "Tài khoản thử FAKE", active: false, uat_only: false, groups: p.groups, factories: p.factories } });
 
 export async function checkPage(main, me) {
   const body = h("tbody");
@@ -70,13 +80,9 @@ export async function checkPage(main, me) {
     const factory = factories.find((f) => f.status === "ACTIVE");
     if (!factory) throw new Error("Chưa có nhà máy trong danh mục. Hãy chọn tệp dữ liệu giả rồi chạy lại.");
     const people = {};
-    for (const [username, [display_name, groups, duties]] of Object.entries(TEAM)) {
-      const old = accounts.find((a) => a.username === username);
-      const saved = await must(`Tạo và phân quyền ${username}`, call(DB01, "qaf_account_save", { p: { ...(old ? { id: old.id } : { username }), display_name, job_title: "Tài khoản thử FAKE", active: true, uat_only: false, groups, factories: Object.fromEntries(duties.map((d) => [d, [factory.code]])) } }));
-      people[username] = { id: saved.id, password: randomPassword(), display_name, groups, factories: saved.factories };
-      await must(`Đặt mật khẩu tạm cho ${username}`, setPassword(username, people[username].password));
-      const answer = await must(`${username} đăng nhập được`, askToken(username, people[username].password));
-      people[username].token = answer.access_token;
+    for (const username of Object.keys(TEAM)) {
+      const { answer, ...person } = await openAccount(username, accounts, factory, must);
+      people[username] = person;
       if (username === "thu.kt1") note("Mật khẩu tạm buộc đổi ở lần đăng nhập đầu", answer.user?.user_metadata?.must_change === true);
     }
     note("Tài khoản vừa tạo có ngay ở DB02", await nudge());
@@ -588,7 +594,7 @@ export async function checkPage(main, me) {
   }
 
   async function lock(people) {
-    for (const [username, p] of Object.entries(people)) await call(DB01, "qaf_account_save", { p: { id: p.id, display_name: p.display_name, job_title: "Tài khoản thử FAKE", active: false, uat_only: false, groups: p.groups, factories: p.factories } }).catch((e) => note(`Khóa ${username}`, false, e.message));
+    for (const [username, p] of Object.entries(people)) await lockAccount(p).catch((e) => note(`Khóa ${username}`, false, e.message));
     note("Khóa tài khoản được chuyển ngay sang DB02", await nudge());
     const token = people["thu.kt1"]?.token;
     if (token) for (const db of DATABASES) {

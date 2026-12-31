@@ -1,4 +1,4 @@
-import { call, DB01, mustChange, signedIn, signIn, signOut, whenSignedOut, workCount, dbOf } from "./router.js";
+import { call, DB01, healthAll, mustChange, signedIn, signIn, signOut, whenSignedOut, workCount, dbOf } from "./router.js";
 import { forgetChoices, openCode, recordsPage, workPage } from "./lists.js";
 import { datasetPage } from "./dataset_page.js";
 import { historyPage, leaveRecord, openRecord, recordPage, restandardPage } from "./record.js";
@@ -7,6 +7,7 @@ import { checkPage } from "./check.js";
 import { canDelete, setOwner, trashPage } from "./trash.js";
 import { dashboardPage } from "./dashboard.js";
 import { packsPage } from "./packs_page.js";
+import { loadPage } from "./load_page.js";
 import { leaveCatalog, linksPage, masterForm, masterList, masterPage } from "./catalog.js";
 import { lineForm, resolvePage, samplingForm, samplingList, samplingPage, standardForm, standardList, standardPage, trialPage } from "./standards.js";
 import { formEdit, formList, formLook, formNew, formPage, formTrial } from "./forms.js";
@@ -49,12 +50,20 @@ async function count() {
   if (n !== null) badge.textContent = n ? String(n) : "";
 }
 
+// Người quản trị thấy ngay trên thanh menu khi một Database mất kết nối hoặc đã dùng từ 70%.
+const alarm = h("a", { href: "#/system", class: "alarm" });
+async function watch() {
+  if (!me?.perms.includes("core.manage_accounts")) return;
+  const states = await healthAll();
+  alarm.textContent = states.map(({ db, health }) => (!health ? `${db.name} không trả lời` : health.used_pct >= 85 ? `${db.name} đã dùng ${health.used_pct}%, ngừng nhận phiếu mới` : health.used_pct >= 70 ? `${db.name} đã dùng ${health.used_pct}%, sắp đầy` : "")).filter(Boolean).join("; ");
+}
+
 function menu() {
   const item = (href, ...text) => h("a", { href }, ...text);
   const config = [["#/forms", "formcfg.view_form"], ["#/fields", "fieldlib.view_fielddefinition"], ["#/structures", "masterdata.view_masterschemaversion"]].find(([, perm]) => me.perms.includes(perm))?.[0];
   $("top").replaceChildren(h("nav", {}, me.perms.includes("iqc.view_iqcrecord") ? [item("#/work", "Công việc của tôi ", badge), item("#/records", "Phiếu kiểm tra"), item("#/dashboard", "Dashboard"), button("Mở theo mã", openCode, { class: "link" })] : null,
     me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("standards.view_standardset") ? item("#/standards", "Tiêu chuẩn") : null, config ? item(config, "Biểu mẫu") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, canDelete() ? item("#/trash", "Thùng rác") : null, ["core.backup_data", "iqc.export_archive", "iqc.import_archive"].some((p) => me.perms.includes(p)) ? item("#/packs", "Sao lưu và lưu trữ") : null, item("#/system", "Hai Database")),
-  h("nav", {}, h("span", { title: me.roles.join(", ") }, me.name), item("#/password", "Đổi mật khẩu"), button("Đăng xuất", async () => {
+  h("nav", {}, alarm, h("span", { title: me.roles.join(", ") }, me.name), item("#/password", "Đổi mật khẩu"), button("Đăng xuất", async () => {
     if (!(await leaveRecord() && await leaveCatalog())) return;
     await signOut();
     history.replaceState(null, "", location.pathname);
@@ -73,6 +82,7 @@ async function start() {
   }
   menu();
   count();
+  watch();
   current = null;
   await route();
 }
@@ -130,6 +140,7 @@ async function route() {
     system: () => systemPage(target, me),
     password: () => passwordPage(target, false),
     check: () => checkPage(target, me),
+    load: () => loadPage(target),
   }[page];
   if (!view || (page === "record" && !/^\d+$/.test(id ?? ""))) {
     main.replaceChildren(h("p", {}, "Không có trang này."));
@@ -155,9 +166,11 @@ whenSignedOut((why) => {
   loginPage(why);
 });
 
+let beats = 0;
 setInterval(async () => {
   if (!me || document.visibilityState !== "visible" || !signedIn()) return;
   count();
+  if (++beats % 5 === 0) watch();
   const record = openRecord();
   if (!record) return;
   const state = await call(dbOf(record.id), "qaf_my_count", { p_record: record.id }).catch(() => null);

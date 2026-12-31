@@ -56,3 +56,14 @@ Chỉ khóa **publishable** được ghi trong `docs/config.js`.
 - **Dashboard** (`docs/dashboard.js`, hàm `qaf_dashboard`): mỗi Database trả số đếm và tổng, trang Web cộng lại rồi mới tính tỷ lệ và trung bình. Kết quả chỉ tính trên phiếu đã phê duyệt. Mỗi con số có liên kết mở đúng các phiếu đó.
 - Tài khoản có vai trò `QAF_ADMIN` tự cấp được mọi vai trò cho chính mình (nút **Cấp mọi quyền cho tôi**). Quy tắc ba người khác nhau khi giám sát, phê duyệt vẫn giữ. Chỉ `QAF_ADMIN` giao hoặc bỏ được vai trò `QAF_ADMIN` và `QAF_DATA_DELETE`.
 - **Thùng rác** (`docs/trash.js`, bảng `qaf.trash`, `qaf.record_trash`): quyền `core.delete_data` xóa được phiếu ở mọi trạng thái, danh mục, tiêu chuẩn, kế hoạch lấy mẫu, biểu mẫu và trường (trừ trường hệ thống). Xóa là đánh dấu, bắt buộc có lý do, có nhật ký và khôi phục được; không có lệnh xóa vĩnh viễn.
+
+## Sao lưu, gói lưu trữ và trình đọc ngoại tuyến
+
+- Trang **Sao lưu và lưu trữ** (`docs/packs_page.js`, `docs/lifecycle.js`): trình duyệt đọc hai Database, tạo và mã hóa tệp ngay trên máy người dùng. Không có bản nào trên máy chủ, Database không giữ khóa mở gói.
+- Định dạng gói (`docs/pack.js`): từng dòng JSON, nén gzip, chia khối, mỗi khối mã hóa AES-256-GCM; khóa của gói được bọc bằng khóa công khai RSA-OAEP 3072. Phần đầu gói và số thứ tự khối nằm trong phần được xác thực, nên sửa, cắt, đổi chỗ hoặc ghép khối đều bị phát hiện. Chỉ dùng WebCrypto có sẵn của trình duyệt.
+- Hai loại khóa tách riêng: sao lưu (`.qafb`) và lưu trữ (`.qafa`). Khóa mở gói chỉ nằm trong tệp `.qafkey`; mất tệp này thì không mở được gói.
+- **Sao lưu** gồm cả hai Database trong một tệp: toàn bộ, hoặc phần thay đổi từ bản toàn bộ gần nhất đã kiểm. Không chứa mật khẩu, phiên đăng nhập, khóa ghép đôi.
+- **Phục hồi** chỉ chạy vào Database còn trống, cùng vai trò, môi trường và cấu trúc. DB01 trước, ghép đôi, rồi DB02. Người dùng cần được đặt mật khẩu mới.
+- **Gói lưu trữ** chỉ lấy phiếu mà mọi Revision đã phê duyệt hoặc đã hủy, kèm mọi danh mục, biểu mẫu, tiêu chuẩn phiếu đã dùng. **Gộp gói** dừng và báo khi hai gói có cùng phiếu mà khác nội dung. **Nạp lại** đưa phiếu về đúng Database cũ, giữ mã và UUID, không ghi đè.
+- **Trình đọc ngoại tuyến** `docs/reader.html` là một tệp duy nhất, mở thẳng từ ổ đĩa bằng Chrome hoặc Edge, không dùng mạng. Tệp này được dựng từ các tệp trong `docs/`; sửa một trong các tệp đó thì chạy lại `python tools/build_reader.py`.
+- Quyền: `core.backup_data` và `iqc.import_archive` (vai trò `QAF_BACKUP`, chỉ giao cho người có `QAF_ADMIN`), `iqc.export_archive` (vai trò `QAF_ARCHIVE`).

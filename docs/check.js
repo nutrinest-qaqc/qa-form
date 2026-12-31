@@ -8,11 +8,13 @@ import { loadFonts, makeList, recordPdf, recordXlsx } from "./export.js";
 import { fileName, makeDataset } from "./dataset.js";
 import { COLUMNS } from "./columns.js";
 import { merge } from "./dashboard.js";
+import { newKey, readKey, readPack, shaText } from "./pack.js";
+import { checkRestore, importArchive, makeArchive, makeBackup, mergeArchives, openBackup, previewArchive, sendBy } from "./lifecycle.js";
 
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
   "thu.pd1": ["Người phê duyệt thử", ["QAF_APPROVER"], ["APPROVE"]], "thu.ql1": ["Người mở lại thử", ["QAF_QA_MANAGER", "QAF_FIELD_ADMIN", "QAF_SCHEMA_ADMIN"], ["REOPEN"]],
-  "thu.tc1": ["Người soạn thử", ["QAF_STANDARD_AUTHOR", "QAF_FIELD_ADMIN", "QAF_FIELD_AUTHOR", "QAF_SCHEMA_ADMIN", "QAF_FORM_AUTHOR", "QAF_FORM_RELEASER"], []],
+  "thu.tc1": ["Người soạn thử", ["QAF_STANDARD_AUTHOR", "QAF_FIELD_ADMIN", "QAF_FIELD_AUTHOR", "QAF_SCHEMA_ADMIN", "QAF_FORM_AUTHOR", "QAF_FORM_RELEASER", "QAF_ARCHIVE"], []],
 };
 const OBJECT = "MAT-900001";
 const FORM = "QC-BM-05";
@@ -544,6 +546,47 @@ export async function checkPage(main, me) {
     note(T("biểu mẫu chọn lại được ở cả hai Database"), (await forms()).every(Boolean));
   }
 
+  // Gói mã hóa: tạo, mở, gộp, xem trước nạp lại với khóa tạm chỉ có trong trang này. Không tải tệp nào về và không ghi vào sổ gói.
+  async function packs(people, codes) {
+    const T = (name) => `Gói: ${name}`, as = (who, unsent = []) => (db, name, args) => (name === "qaf_pack_done" ? (unsent.push(args.p), Promise.resolve(true)) : who ? rpc(db, people[who].token, name, args) : call(db, name, args));
+    const boss = me.perms.includes("core.backup_data"), environment = "FAKE", size = (b) => `${Math.round(b / 1024)} KB`;
+    for (const db of DATABASES) {
+      await refused(T(`${db.name} từ chối người kiểm tra tạo gói`), rpc(db, people["thu.kt1"].token, "qaf_pack_begin", { p: { kind: "ARCHIVE", preview: true } }), ["NOT_ALLOWED"]);
+      await refused(T(`${db.name} từ chối người lưu trữ sao lưu cả Database`), rpc(db, people["thu.tc1"].token, "qaf_pack_begin", { p: { kind: "BACKUP", pack_id: crypto.randomUUID() } }), ["NOT_ALLOWED"]);
+      await refused(T(`${db.name} từ chối người lưu trữ nạp lại hồ sơ`), rpc(db, people["thu.tc1"].token, "qaf_import", { p: { check: true } }), ["NOT_ALLOWED"]);
+      await refused(T(`${db.name} từ chối người lưu trữ phục hồi`), rpc(db, people["thu.tc1"].token, "qaf_load", { p: { step: "check" } }), ["NOT_ALLOWED"]);
+      const guest = await outcome(rpc(db, null, "qaf_pack_begin", { p: { kind: "ARCHIVE", preview: true } }));
+      note(T(`${db.name} từ chối khách`), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối");
+    }
+    try {
+      const made = await newKey("ARCHIVE", environment), key = await readKey(made.file), wrong = await readKey((await newKey("ARCHIVE", environment)).file), filter = { form: FORM, status: "ALL" }, unsent = [];
+      sendBy(as("thu.tc1", unsent));
+      const seen = await must(T("xem trước phạm vi lưu trữ"), previewArchive(filter)), start = performance.now();
+      const a = await must(T("tạo gói lưu trữ từ hai Database"), makeArchive({ filter, key: made.public, environment, by: "thu.tc1" })), seconds = ((performance.now() - start) / 1000).toFixed(1), lines = [];
+      const { end } = await must(T("mở gói bằng đúng khóa"), readPack(a.blob, [key], (x) => void lines.push(x)));
+      const records = lines.filter((x) => x.t === "record");
+      note(T("gói đủ phiếu của cả hai Database"), codes.every((c) => records.some((x) => x.code === c)) && records.length === seen.records && end.counts.records === records.length && new Set(records.map((x) => x.db)).size === 2, `${records.length} phiếu, ${size(a.bytes)}, ${seconds} giây`);
+      note(T("mã kiểm tra của từng phiếu đúng"), (await Promise.all(records.map(async (x) => (await shaText(x.raw)) === x.sha))).every(Boolean));
+      note(T("không có mật khẩu hay khóa trong gói"), !/password|secret_sha|refresh_token|peer_key/i.test(JSON.stringify(lines)));
+      const other = await readPack(a.blob, [wrong], () => {}).then(() => "", (e) => e.message);
+      note(T("khóa khác không mở được"), other.includes(key.id), other || "Vẫn mở được");
+      const bytes = new Uint8Array(await a.blob.arrayBuffer()); bytes[bytes.length >> 1] ^= 1;
+      const broken = await readPack(new Blob([bytes]), [key], () => {}).then(() => "", (e) => e.message);
+      note(T("sửa một bit thì bị phát hiện"), Boolean(broken), broken || "Không phát hiện");
+      await refused(T("Database không ghi sổ gói dùng khóa lạ"), rpc(DB01, people["thu.tc1"].token, "qaf_pack_done", { p: unsent[0] }), ["STALE"]);
+      const twin = await makeArchive({ filter, key: made.public, environment, by: "thu.tc1" }), file = (x, name) => new File([x.blob], name), both = await must(T("gộp hai gói trùng phạm vi"), mergeArchives({ files: [file(a, "1.qafa"), file(twin, "2.qafa")], keys: [key], key: made.public, by: "thu.tc1" }));
+      note(T("phiếu trùng chỉ giữ một"), both.counts?.records === records.length && both.twice === records.length, `${both.counts?.records} phiếu, ${both.twice} phiếu trùng`);
+      if (!boss) return void note(T("tài khoản chưa có quyền sao lưu thì bị từ chối"), (await outcome(call(DB01, "qaf_pack_begin", { p: { kind: "BACKUP", pack_id: crypto.randomUUID() } }))).error?.code === "NOT_ALLOWED", "Chưa thử sao lưu và nạp lại trên hai Database này: hãy bấm “Cấp mọi quyền cho tôi” ở trang Tài khoản và quyền rồi chạy lại.");
+      sendBy(as(null));
+      const again = await must(T("xem trước nạp lại"), importArchive({ file: file(a, "1.qafa"), keys: [key], check: true }));
+      note(T("phiếu đang có không bị nạp trùng"), Object.keys(again.out).join() === "SAME" && again.out.SAME.length === records.length, Object.entries(again.out).map(([k, v]) => `${k}: ${v.length}`).join(", "));
+      const kb = await newKey("BACKUP", environment), rb = await readKey(kb.file), from = performance.now(), full = await must(T("sao lưu toàn bộ hai Database"), makeBackup({ key: kb.public, environment })), took = ((performance.now() - from) / 1000).toFixed(1);
+      const set = await must(T("mở lại bản sao lưu"), openBackup([file(full, "1.qafb")], [rb]));
+      note(T("bản sao lưu đủ phiếu"), DATABASES.every((db) => set.sides[db.name].records.length > 0), `${DATABASES.map((db) => `${db.name}: ${set.sides[db.name].records.length} phiếu`).join(", ")}, ${size(full.bytes)}, ${took} giây`);
+      for (const db of DATABASES) { const v = await checkRestore(set, db.name); note(T(`${db.name} đang có dữ liệu thì không cho phục hồi đè`), v.problems.length > 0, v.problems.join(" ")); }
+    } finally { sendBy(null); }
+  }
+
   async function lock(people) {
     for (const [username, p] of Object.entries(people)) await call(DB01, "qaf_account_save", { p: { id: p.id, display_name: p.display_name, job_title: "Tài khoản thử FAKE", active: false, uat_only: false, groups: p.groups, factories: p.factories } }).catch((e) => note(`Khóa ${username}`, false, e.message));
     note("Khóa tài khoản được chuyển ngay sang DB02", await nudge());
@@ -574,6 +617,7 @@ export async function checkPage(main, me) {
       await dataset(people, codes);
       await dashboard();
       await bin(people, codes);
+      await packs(people, codes);
     } catch (error) {
       if (!String(error.message).startsWith("Dừng ở")) note("Kiểm tra bị dừng", false, error.message);
     } finally {

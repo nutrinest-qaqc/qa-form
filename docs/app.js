@@ -6,6 +6,7 @@ import { accountsPage, passwordPage, systemPage } from "./admin.js";
 import { checkPage } from "./check.js";
 import { canDelete, setOwner, trashPage } from "./trash.js";
 import { dashboardPage } from "./dashboard.js";
+import { packsPage } from "./packs_page.js";
 import { leaveCatalog, linksPage, masterForm, masterList, masterPage } from "./catalog.js";
 import { lineForm, resolvePage, samplingForm, samplingList, samplingPage, standardForm, standardList, standardPage, trialPage } from "./standards.js";
 import { formEdit, formList, formLook, formNew, formPage, formTrial } from "./forms.js";
@@ -52,7 +53,7 @@ function menu() {
   const item = (href, ...text) => h("a", { href }, ...text);
   const config = [["#/forms", "formcfg.view_form"], ["#/fields", "fieldlib.view_fielddefinition"], ["#/structures", "masterdata.view_masterschemaversion"]].find(([, perm]) => me.perms.includes(perm))?.[0];
   $("top").replaceChildren(h("nav", {}, me.perms.includes("iqc.view_iqcrecord") ? [item("#/work", "Công việc của tôi ", badge), item("#/records", "Phiếu kiểm tra"), item("#/dashboard", "Dashboard"), button("Mở theo mã", openCode, { class: "link" })] : null,
-    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("standards.view_standardset") ? item("#/standards", "Tiêu chuẩn") : null, config ? item(config, "Biểu mẫu") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, canDelete() ? item("#/trash", "Thùng rác") : null, item("#/system", "Hai Database")),
+    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("standards.view_standardset") ? item("#/standards", "Tiêu chuẩn") : null, config ? item(config, "Biểu mẫu") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, canDelete() ? item("#/trash", "Thùng rác") : null, ["core.backup_data", "iqc.export_archive", "iqc.import_archive"].some((p) => me.perms.includes(p)) ? item("#/packs", "Sao lưu và lưu trữ") : null, item("#/system", "Hai Database")),
   h("nav", {}, h("span", { title: me.roles.join(", ") }, me.name), item("#/password", "Đổi mật khẩu"), button("Đăng xuất", async () => {
     if (!(await leaveRecord() && await leaveCatalog())) return;
     await signOut();
@@ -105,6 +106,7 @@ async function route() {
     dataset: () => datasetPage(target, q),
     dashboard: () => dashboardPage(target, q),
     trash: () => trashPage(target, q),
+    packs: () => packsPage(target, me),
     record: () => ({ history: () => historyPage(target, id), restandard: () => restandardPage(target, id) })[part]?.() ?? recordPage(main, id),
     master: () => (!id ? masterList(target, q, me) : id === "new" ? masterForm(target, { type: part ?? "" }, q) : part === "edit" ? masterForm(target, { code: id }, q) : masterPage(target, id, me)),
     standards: () => {

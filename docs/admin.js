@@ -105,7 +105,9 @@ export async function accountsPage(main, me) {
 // ------------------------------------------------------------------ hệ thống
 export async function systemPage(main, me) {
   const admin = me.perms.includes("core.manage_accounts");
-  const [states, a, b] = await Promise.all([healthAll(), call(DB01, "qaf_sync_state").catch(() => null), call(DB02, "qaf_sync_state").catch(() => null)]);
+  const boss = me.perms.includes("core.backup_data");
+  const [states, a, b, packs] = await Promise.all([healthAll(), call(DB01, "qaf_sync_state").catch(() => null), call(DB02, "qaf_sync_state").catch(() => null), boss ? call(DB01, "qaf_pack_state", {}).catch(() => null) : null]);
+  const last = packs?.log.find((l) => l.kind === "BACKUP"), stale = !last || Date.now() - new Date(last.made_at) > 8 * 864e5;
   const again = () => systemPage(main, me);
   const run = (mode, done) => async () => {
     const state = await call(DB02, "qaf_sync_now", { p_mode: mode });
@@ -117,6 +119,7 @@ export async function systemPage(main, me) {
   fill(main, h("h1", {}, "Hai Database"),
     table(["Database", "Kết nối", "Dung lượng", "Số phiếu", "Nhận phiếu mới"], states.map(({ db, health, error }) => h("tr", {}, h("td", {}, db.name), h("td", { class: health ? "good" : "bad" }, health ? "Được" : error.message),
       h("td", {}, health ? [h("progress", { max: 100, value: health.used_pct }), ` ${health.used_mb} / ${health.limit_mb} MB (${health.used_pct}%) – ${level(health.used_pct)}`] : "—"), h("td", {}, String(health?.records ?? "—")), h("td", {}, health ? (health.can_create ? "Có" : "Không") : "—")))),
+    packs ? h("p", { class: stale || !last.checked_at ? "note" : "" }, last ? `Sao lưu gần nhất: ${time(last.made_at)}${last.checked_at ? ", đã kiểm tệp" : ", chưa kiểm tệp ở nơi cất"}.${stale ? " Đã quá 8 ngày." : ""} ` : "Chưa sao lưu lần nào. ", h("a", { href: "#/packs" }, "Mở trang Sao lưu và lưu trữ ›")) : null,
     h("h2", {}, "Đồng bộ danh mục DB01 → DB02"),
     b ? h("dl", {}, [["Ghép đôi", b.paired ? "Đã ghép" : "Chưa ghép"], ["Phiên bản danh mục", `DB01: ${a?.no ?? "?"} · DB02: ${b.no ?? "chưa có"}`], ["Tình trạng", b.error ? `Lỗi: ${b.error}` : b.ready ? "Khớp, không có lỗi" : "DB02 chưa sẵn sàng"], ["Lần thành công gần nhất", time(b.last_ok) || "—"], ["So sánh toàn bộ gần nhất", time(b.compared_at) || "—"], ["Số lần thử lại", String(b.tries ?? 0)]].map(([k, v]) => [h("dt", {}, k), h("dd", { class: k === "Tình trạng" ? (b.error || !b.ready ? "bad" : "good") : "" }, v)])) : h("p", { class: "bad" }, "Không đọc được DB02."),
     b?.blocked ? h("p", { class: "note bad" }, "DB02 đang ngừng nhận phiếu mới để không dùng danh mục sai. Phiếu cũ vẫn mở được. Bấm “Gửi lại”; nếu vẫn lỗi, bấm “Chép lại toàn bộ”.") : null,

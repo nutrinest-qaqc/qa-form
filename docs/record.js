@@ -610,7 +610,7 @@ export function partName(key, names) {
   return "";
 }
 const plain = (v) => (Array.isArray(v) ? v.map(plain).join(", ") : typeof v === "string" ? VALUE[v] ?? (/^\d{4}-\d\d-\d\d$/.test(v) ? day(v) : /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? time(v) : v) : words(v));
-const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu", EXPORT: "Xuất tệp", TRASH: "Xóa vào Thùng rác", RESTORE: "Khôi phục" };
+const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu", EXPORT: "Xuất tệp", TRASH: "Xóa vào Thùng rác", RESTORE: "Khôi phục", IMPORT: "Nạp lại từ gói lưu trữ" };
 const words = (v) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 export async function historyPage(main, id) {
   const v = await call(dbOf(id), "qaf_record_history", { p_id: id });

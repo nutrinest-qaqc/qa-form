@@ -135,7 +135,7 @@ export async function changePassword(current, next) {
 }
 
 // ------------------------------------------------------------------ gọi hàm của Database
-const LONG = new Set(["qaf_fake_load", "qaf_sync_start", "qaf_sync_now", "qaf_dataset_size", "qaf_dataset_begin", "qaf_dataset_rows"]); // Database cho các hàm này chạy tới 60 giây
+const LONG = new Set(["qaf_fake_load", "qaf_sync_start", "qaf_sync_now", "qaf_dataset_size", "qaf_dataset_begin", "qaf_dataset_rows", "qaf_pack_begin", "qaf_pack_rows", "qaf_pack_refs", "qaf_pack_rest", "qaf_import", "qaf_load"]); // Database cho các hàm này chạy tới 60 giây
 
 export const rpc = (db, token, name, args = {}) =>
   send(`${db.url}/rest/v1/rpc/${name}`, {

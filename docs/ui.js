@@ -76,6 +76,7 @@ export const button = (text, work, props = {}) =>
     onclick: async (event) => {
       const b = event.currentTarget;
       b.disabled = true;
+      document.querySelector("#message .bad")?.remove(); // lỗi của lần bấm trước không còn đúng nữa
       try {
         await work();
       } catch (error) {

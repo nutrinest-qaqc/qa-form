@@ -89,6 +89,7 @@ export async function recordPdf(v, fonts) {
 
 // Phông chữ chỉ tải khi in PDF lần đầu, sau đó dùng lại.
 let fonts = null;
+export const setFonts = (given) => { fonts = Promise.resolve(given); }; // trình đọc ngoại tuyến mang sẵn phông chữ trong tệp
 export const loadFonts = () => (fonts ??= Promise.all(["Regular", "Bold"].map(async (name) => {
   const answer = await fetch(new URL(`fonts/NotoSans-${name}.ttf`, import.meta.url));
   if (!answer.ok) throw new Error("Không tải được phông chữ để tạo PDF. Hãy thử lại.");

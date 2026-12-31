@@ -1,3 +1,4 @@
+# Dung chung cho QA_WEB_1 (DB01) va QA_WEB_2 (DB02).
 project_id = "qa-form"
 
 [db]

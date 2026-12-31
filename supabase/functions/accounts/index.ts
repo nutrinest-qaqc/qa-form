@@ -1,6 +1,6 @@
 // Đặt mật khẩu tạm cho một tài khoản QA-FORM đã khai báo. Chỉ có tác dụng ở DB01.
 // Quyền do Database quyết định: hàm gọi qaf_account_gate bằng đúng đăng nhập của người bấm.
-const ORIGINS = ["https://nutrinest-qaqc.github.io", "https://nthanhson2015.github.io"];
+const ORIGINS = ["https://nutrinest-qaqc.github.io"];
 const MIN_LENGTH = 8;
 
 function adminKey() {

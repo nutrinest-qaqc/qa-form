@@ -103,6 +103,9 @@ async function bearer(force = false) {
     onSignedOut("Phiên đăng nhập đã hết hạn.");
     throw new ApiError("Phiên đăng nhập đã hết hạn.", { status: 401, code: "NOT_SIGNED_IN" });
   }
+  // Khung “Xem bố cục” dùng chung phiên của thẻ này và có thể vừa gia hạn trước.
+  const kept = parse(sessionStorage.getItem(SESSION_KEY));
+  if (kept?.expires > session.expires) { session = kept; force = false; }
   if (force || session.expires - Date.now() < 60000) {
     renewing ??= auth("token?grant_type=refresh_token", { refresh_token: session.refresh })
       .then((answer) => keep(answer, session.until))

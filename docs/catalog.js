@@ -1,7 +1,7 @@
 // Danh mục dùng chung và liên kết nhà cung cấp, nhà sản xuất. Luôn đọc và ghi ở DB01; DB02 nhận bản sao.
 import { call, DB01, nudge } from "./router.js";
 import { forgetChoices } from "./lists.js";
-import { ask, badge, button, dateBox, dateValue, day, field, fill, h, lines, say, select, table, time } from "./ui.js";
+import { ask, badge, button, choice, dateBox, dateValue, day, field, fill, h, lines, say, select, table, time } from "./ui.js";
 
 const STATUSES = [["ACTIVE", "Đang dùng"], ["DRAFT", "Nháp"], ["INACTIVE", "Tạm ngưng"], ["RETIRED", "Ngừng hẳn"]];
 const SIDES = [["SUPPLIER", "Nhà cung cấp"], ["MANUFACTURER", "Nhà sản xuất"]];
@@ -151,7 +151,7 @@ export async function masterForm(main, key, query) {
       const label = `${f.label}${f.unit ? ` (${f.unit})` : ""}${f.required && !f.locked ? " *" : ""}`;
       if (f.locked) return h("div", { class: "field auto" }, h("span", {}, label), h("b", {}, f.text || "—"), f.hint ? h("small", {}, f.hint) : null);
       const value = f.value === null ? "" : String(f.value);
-      const el = f.options ? select([["", "— Chọn —"], ...f.options], value) : f.type === "date" ? dateBox(value) : f.type === "time" ? h("input", { type: "time", value }) : f.widget === "textarea" || f.type === "longtext" ? h("textarea", { rows: "2" }, value)
+      const el = f.options && f.widget === "buttons" ? choice(f.options, value, { "aria-label": f.label }) : f.options ? select([["", "— Chọn —"], ...f.options], value) : f.type === "date" ? dateBox(value) : f.type === "time" ? h("input", { type: "time", value }) : f.widget === "textarea" || f.type === "longtext" ? h("textarea", { rows: "2" }, value)
         : h("input", { value, autocomplete: "off", ...(["int", "decimal"].includes(f.type) ? { inputmode: "decimal" } : {}) });
       return add(`x_${f.key}`, label, el, f.hint);
     };

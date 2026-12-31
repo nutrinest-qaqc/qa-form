@@ -5,6 +5,8 @@ import { accountsPage, passwordPage, systemPage } from "./admin.js";
 import { checkPage } from "./check.js";
 import { leaveCatalog, linksPage, masterForm, masterList, masterPage } from "./catalog.js";
 import { lineForm, resolvePage, samplingForm, samplingList, samplingPage, standardForm, standardList, standardPage, trialPage } from "./standards.js";
+import { formEdit, formList, formLook, formNew, formPage, formTrial } from "./forms.js";
+import { fieldForm, fieldList, fieldPage, structureForm, structureList, structurePage } from "./library.js";
 import { $, button, fail, field, h, say } from "./ui.js";
 
 const main = $("main");
@@ -45,8 +47,9 @@ async function count() {
 
 function menu() {
   const item = (href, ...text) => h("a", { href }, ...text);
+  const config = [["#/forms", "formcfg.view_form"], ["#/fields", "fieldlib.view_fielddefinition"], ["#/structures", "masterdata.view_masterschemaversion"]].find(([, perm]) => me.perms.includes(perm))?.[0];
   $("top").replaceChildren(h("nav", {}, me.perms.includes("iqc.view_iqcrecord") ? [item("#/work", "Công việc của tôi ", badge), item("#/records", "Phiếu kiểm tra"), button("Mở theo mã", openCode, { class: "link" })] : null,
-    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("standards.view_standardset") ? item("#/standards", "Tiêu chuẩn") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, item("#/system", "Hai Database")),
+    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("standards.view_standardset") ? item("#/standards", "Tiêu chuẩn") : null, config ? item(config, "Biểu mẫu") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, item("#/system", "Hai Database")),
   h("nav", {}, h("span", { title: me.roles.join(", ") }, me.name), item("#/password", "Đổi mật khẩu"), button("Đăng xuất", async () => {
     if (!(await leaveRecord() && await leaveCatalog())) return;
     await signOut();
@@ -90,6 +93,7 @@ async function route() {
   const [path, query = ""] = hash.slice(2).split("?");
   const [page, id, part, sub] = path.split("/");
   const q = new URLSearchParams(query);
+  document.body.classList.toggle("bare", q.get("bare") === "1"); // trong khung “Xem bố cục”: không có thanh trên
   const target = h("div"); // vẽ vào vùng riêng rồi mới đưa lên: trang mở chậm không đè lên trang mới
   const view = {
     work: () => workPage(target, q),
@@ -105,6 +109,14 @@ async function route() {
     },
     sampling: () => (!id ? samplingList(target, q) : id === "new" ? samplingForm(target, {}) : part === "edit" ? samplingForm(target, { id: Number(id) }) : part === "clone" ? samplingForm(target, { set: Number(q.get("set")), clone: id }) : samplingPage(target, id)),
     links: () => linksPage(target, q, me),
+    forms: () => {
+      if (!id) return formList(target, q, me);
+      if (id === "new") return formNew(target, q);
+      if (part === "trial" && q.get("package")) return formTrial(main, id, q); // trang phiếu đọc ô đang có trên màn hình nên vẽ thẳng
+      return ({ edit: () => formEdit(target, id), trial: () => formTrial(target, id, q), look: () => formLook(target, id, q) })[part]?.() ?? formPage(target, id, me);
+    },
+    fields: () => (!id ? fieldList(target, q, me) : id === "new" ? fieldForm(target) : part === "edit" ? fieldForm(target, id) : fieldPage(target, id, q, me)),
+    structures: () => (!id ? structureList(target, q, me) : sub === "edit" ? structureForm(target, id, part) : structurePage(target, id, part, q, me)),
     accounts: () => accountsPage(target, me),
     system: () => systemPage(target, me),
     password: () => passwordPage(target, false),
@@ -125,7 +137,7 @@ async function route() {
   } finally {
     if (turn === drawing) main.classList.remove("busy");
   }
-  for (const a of $("top").querySelectorAll("a")) a.classList.toggle("on", a.getAttribute("href") === `#/${{ sampling: "standards", links: "master" }[page] ?? page}`);
+  for (const a of $("top").querySelectorAll("a")) a.classList.toggle("on", (page === "fields" || page === "structures" || page === "forms") && a.textContent === "Biểu mẫu" || a.getAttribute("href") === `#/${{ sampling: "standards", links: "master", fields: "forms", structures: "forms" }[page] ?? page}`);
 }
 
 addEventListener("hashchange", () => route().catch(fail));

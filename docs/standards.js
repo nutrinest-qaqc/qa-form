@@ -12,19 +12,19 @@ const MFR = [["REQUIRED", "Bắt buộc với mỗi lô"], ["OPTIONAL", "Tùy ch
 const MODES = [["POOLED", "A — đánh giá gộp các lô"], ["PER_LOT", "B — đánh giá riêng từng lô"]];
 const SEVERITY = [["NORMAL", "Thường"], ["TIGHTENED", "Ngặt"], ["REDUCED", "Giảm"]];
 const RESULTS = { PASS: "Đạt", FAIL: "Không đạt", NA: "N/A", INCOMPLETE: "Chưa đủ dữ liệu", NO_STANDARD: "Thiếu tiêu chuẩn hoặc kế hoạch" };
-const nameOf = (list, key, none) => list.find(([k]) => k === key)?.[1] ?? none;
-const link = (href, text, cls = "btn plain small") => h("a", { href, class: cls }, text);
+export const nameOf = (list, key, none) => list.find(([k]) => k === key)?.[1] ?? none;
+export const link = (href, text, cls = "btn plain small") => h("a", { href, class: cls }, text);
 const std = (id, text) => h("a", { href: `#/standards/${id}` }, text);
 const smp = (id, text) => h("a", { href: `#/sampling/${id}` }, text);
 const span = (v) => `${day(v.from)} – ${day(v.to) || "chưa có ngày kết thúc"}`;
-const list = (title, items, cls = "note") => (items.length ? h("div", { class: cls }, h("b", {}, title), h("ul", {}, items.map((m) => h("li", {}, m)))) : null);
+export const list = (title, items, cls = "note") => (items.length ? h("div", { class: cls }, h("b", {}, title), h("ul", {}, items.map((m) => h("li", {}, m)))) : null);
 const comma = (nodes, none) => (nodes.length ? nodes.flatMap((n, i) => (i ? [", ", n] : [n])) : none);
-const act = (fn, p) => call(DB01, fn, { p });
-const legend = () => h("p", { class: "legend" }, h("span", { class: "key need" }, "Vàng nhạt, có *"), " bắt buộc nhập · ", h("span", { class: "key" }, "Trắng"), " không bắt buộc · ", h("span", { class: "key auto" }, "Xám"), " hệ thống tự điền");
+export const act = (fn, p) => call(DB01, fn, { p });
+export const legend = () => h("p", { class: "legend" }, h("span", { class: "key need" }, "Vàng nhạt, có *"), " bắt buộc nhập · ", h("span", { class: "key" }, "Trắng"), " không bắt buộc · ", h("span", { class: "key auto" }, "Xám"), " hệ thống tự điền");
 
 // ------------------------------------------------------------------ màn hình nhập chung
 // boxes: [[tên, nhãn, ô, gợi ý]]. Lỗi của Database hiện ngay dưới ô sai.
-function sheet(boxes) {
+export function sheet(boxes) {
   const parts = {};
   for (const [name, label, el, hint] of boxes) {
     const tick = el.type === "checkbox";
@@ -58,13 +58,13 @@ function sheet(boxes) {
     },
   };
 }
-const text = (value, max, props = {}) => h("input", { value: value ?? "", maxlength: String(max), autocomplete: "off", ...props });
-const area = (value, props = {}) => h("textarea", { rows: "2", ...props }, value ?? "");
-const tick = (on) => h("input", { type: "checkbox", checked: Boolean(on) });
+export const text = (value, max, props = {}) => h("input", { value: value ?? "", maxlength: String(max), autocomplete: "off", ...props });
+export const area = (value, props = {}) => h("textarea", { rows: "2", ...props }, value ?? "");
+export const tick = (on) => h("input", { type: "checkbox", checked: Boolean(on) });
 const number = (value) => text(value, 20, { inputmode: "decimal" });
-const pickFrom = (none, options, value) => select([["", none], ...options], value ?? "");
+export const pickFrom = (none, options, value) => select([["", none], ...options], value ?? "");
 
-function simpleForm(main, { title, boxes, back, save, lead }) {
+export function simpleForm(main, { title, boxes, back, save, lead }) {
   const s = sheet(boxes);
   fill(main, h("h1", {}, title), lead ?? null, legend(), h("section", { class: "card" }, h("div", { class: "fields" }, s.wraps)),
     h("div", { class: "bar" }, button("Lưu", async () => {

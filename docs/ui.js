@@ -88,12 +88,24 @@ export const button = (text, work, props = {}) =>
 
 // Nhãn có dấu * là ô bắt buộc nhập: nền vàng nhạt. Ô không bắt buộc: nền trắng.
 export function field(label, input, note) {
-  return h("label", { class: / \*( |$)/.test(label) ? "field need" : "field" }, h("span", {}, label), input, note ? h("small", {}, note) : null);
+  return h(input.classList.contains("seg") ? "div" : "label", { class: / \*( |$)/.test(label) ? "field need" : "field" }, h("span", {}, label), input, note ? h("small", {}, note) : null);
 }
 
 export const select = (options, value, props = {}) => {
   const node = h("select", props, options.map(([v, t]) => h("option", { value: String(v) }, t)));
   node.value = value ?? "";
+  return node;
+};
+
+// “Nút chọn trực tiếp”: các nút bấm thay cho danh sách thả xuống. Dùng như một ô thường: có value đọc và ghi được.
+let group = 0;
+export const choice = (options, value, { oninput, id = `choice-${(group += 1)}`, ...props } = {}) => {
+  const name = `${id}-${(group += 1)}`;
+  const dots = [...options, ["", "Chưa chọn"]].map(([v], n) => h("input", { type: "radio", name, id: `${id}-${n}`, value: String(v), onchange: (e) => oninput?.({ target: node, type: e.type }) }));
+  const node = h("span", { class: "seg", role: "radiogroup", ...props }, dots.map((dot, n) => h("label", {}, dot, h("span", {}, options[n]?.[1] ?? "Chưa chọn"))));
+  Object.defineProperty(node, "value", { get: () => dots.find((d) => d.checked)?.value ?? "", set: (v) => { (dots.find((d) => d.value === String(v ?? "")) ?? dots.at(-1)).checked = true; } });
+  node.focus = () => (dots.find((d) => d.checked) ?? dots[0]).focus();
+  node.value = value;
   return node;
 };
 

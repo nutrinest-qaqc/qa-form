@@ -7,8 +7,8 @@ import { ask, fill, button, h, table, time } from "./ui.js";
 
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
-  "thu.pd1": ["Người phê duyệt thử", ["QAF_APPROVER"], ["APPROVE"]], "thu.ql1": ["Người mở lại thử", ["QAF_QA_MANAGER"], ["REOPEN"]],
-  "thu.tc1": ["Người soạn tiêu chuẩn thử", ["QAF_STANDARD_AUTHOR"], []],
+  "thu.pd1": ["Người phê duyệt thử", ["QAF_APPROVER"], ["APPROVE"]], "thu.ql1": ["Người mở lại thử", ["QAF_QA_MANAGER", "QAF_FIELD_ADMIN", "QAF_SCHEMA_ADMIN"], ["REOPEN"]],
+  "thu.tc1": ["Người soạn thử", ["QAF_STANDARD_AUTHOR", "QAF_FIELD_ADMIN", "QAF_FIELD_AUTHOR", "QAF_SCHEMA_ADMIN", "QAF_FORM_AUTHOR", "QAF_FORM_RELEASER"], []],
 };
 const OBJECT = "MAT-900001";
 const FORM = "QC-BM-05";
@@ -213,6 +213,129 @@ export async function checkPage(main, me) {
     note(T("lịch sử ghi lý do thu hồi và trả lại"), one.history.filter((x) => x.after?.reason).length === 2, `${one.history.length} dòng`);
   }
 
+  // Trường, cấu trúc danh mục, biểu mẫu: soạn, người khác phát hành, nhập thử, lập phiếu, phiên bản 2, ngừng dùng. Dùng nhóm bao bì và biểu mẫu giả riêng nên không đụng cấu hình đang có.
+  async function forms(people) {
+    const T = (name) => `Biểu mẫu: ${name}`;
+    const as = (who, fn, p, db = DB01) => rpc(db, people[who].token, fn, { p });
+    const [author, boss] = ["thu.tc1", "thu.ql1"];
+    const mark = Date.now();
+    const why = "Dọn sau khi thử";
+    const plain = (t) => `${t} FAKE ${mark}`;
+
+    // trường
+    const values = { data_type: "enum", label: plain("Trường thử tự động"), group_name: "Thử FAKE", widget: "buttons", options: [{ code: "A", label: "Loại A", active: true }, { code: "B", label: "Loại B", active: true }] };
+    await refused(T("người kiểm tra không khai báo được trường"), as("thu.kt1", "qaf_field_save", { values }), ["NOT_ALLOWED"]);
+    await refused(T("trường thiếu tên và lựa chọn bị từ chối"), as(author, "qaf_field_save", { values: { ...values, label: "", options: [] } }), ["FIELDS"]);
+    const { key } = await must(T("khai báo trường"), as(author, "qaf_field_save", { values }));
+    const fieldStep = async (action, who, more = {}) => as(who, "qaf_field_action", { key, action, row_version: (await as(who, "qaf_field", { key })).work?.row_version, ...more });
+    await must(T("gửi kiểm tra trường"), fieldStep("submit", author));
+    await refused(T("người soạn trường không tự kiểm tra được"), fieldStep("check", author), ["NOT_ALLOWED"]);
+    await must(T("người khác kiểm tra trường"), fieldStep("check", boss));
+    await must(T("người khác phát hành trường"), fieldStep("release", boss));
+    await refused(T("trường đã phát hành không sửa được"), as(author, "qaf_field_save", { key, row_version: 1, values }), ["STALE"]);
+
+    // cấu trúc riêng của một nhóm bao bì giả
+    const groupForm = await call(DB01, "qaf_master_form", { p: { type: "BGR" } });
+    const group = await must(T("thêm nhóm bao bì giả"), call(DB01, "qaf_master_save", { p: { type: "BGR", name: plain("Nhóm bao bì thử tự động"), status: "ACTIVE", schema: groupForm.schema, values: Object.fromEntries(groupForm.fields.map((f) => [f.key, f.options?.[0]?.[0] ?? "1"])) } }));
+    const place = { type: "PKG", scope: group.code };
+    const treeStep = async (action, who) => as(who, "qaf_structure_action", { ...place, action, row_version: (await as(who, "qaf_structure", place)).work?.row_version });
+    const treeSave = async (rows) => as(author, "qaf_structure_save", { ...place, rows, note: "Thử tự động", row_version: (await as(author, "qaf_structure_form", place)).row_version });
+    const release = async (what) => {
+      await must(T(`gửi kiểm tra ${what}`), treeStep("submit", author));
+      await must(T(`kiểm tra ${what}`), treeStep("check", boss));
+      await must(T(`phát hành ${what}`), treeStep("release", boss));
+    };
+    await must(T("tạo cấu trúc của nhóm"), treeStep("new", author));
+    await must(T("chọn trường cho cấu trúc"), treeSave([{ key, label: "", required: true, readonly: false, default: "", widget: "buttons" }]));
+    await release("cấu trúc");
+    const shape = await must(T("màn hình thêm bao bì có trường mới"), call(DB01, "qaf_master_form", { p: { type: "PKG", group: group.code } }));
+    note(T("trường mới bắt buộc, hiện bằng nút chọn"), shape.fields.length === 1 && shape.fields[0].key === key && shape.fields[0].required && shape.fields[0].widget === "buttons");
+    const item = { type: "PKG", group: group.code, schema: shape.schema, status: "ACTIVE", name: plain("Bao bì thử biểu mẫu") };
+    await refused(T("thiếu trường bắt buộc thì không lưu"), call(DB01, "qaf_master_save", { p: { ...item, values: { [key]: "" } } }), ["FIELDS"]);
+    const made = await must(T("lưu bao bì có giá trị của trường mới"), call(DB01, "qaf_master_save", { p: { ...item, values: { [key]: "A" } } }));
+
+    // biểu mẫu
+    const code = `THU-${mark}`;
+    const form = await must(T("tạo biểu mẫu"), as(author, "qaf_form_create", { code, title: plain("Biểu mẫu thử tự động"), object_type: "PKG", description: "" }));
+    await refused(T("không tạo trùng mã"), as(author, "qaf_form_create", { code, title: "x", object_type: "PKG" }), ["FIELDS"]);
+    const draft = async (id) => as(author, "qaf_form_form", { id });
+    const layoutOf = (v, change = () => {}) => {
+      const l = { info: v.layout.info, view: v.layout.view ?? {}, indicator_source: v.layout.indicator_source, indicators: (v.layout.indicators ?? []).map((i) => i.par), conditions: Object.fromEntries(v.names.condition.map(([k], n) => [k, (v.layout.conditions ?? []).find((c) => c.code === k)?.par ?? v.pars[n][0]])),
+        groups: v.layout.groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, label: i.label ?? "", default: i.default ?? "", widget: i.widget ?? "", range: { min: i.range?.min ?? "", max: i.range?.max ?? "" } })) })) };
+      change(l);
+      return l;
+    };
+    const save = (v, id, change) => as(author, "qaf_form_save", { id, row_version: v.row_version, note: "Thử tự động", layout: layoutOf(v, change) });
+    const extra = { kind: "field", key, label: "", required: false, readonly: false, default: "", widget: "buttons", range: { min: "", max: "" }, view: { w: "L" } };
+    let v = await draft(form.id);
+    const half = await must(T("lưu bản nháp còn thiếu tên nhóm"), save(v, form.id, (l) => { l.groups[0].items.push(extra); l.groups[1].title = ""; }));
+    note(T("bản nháp thiếu được giữ và báo rõ chỗ thiếu"), !half.ready && Boolean(half.errors[v.layout.groups[1].key]), Object.values(half.errors).join(" "));
+    await refused(T("biểu mẫu còn thiếu thì không gửi được"), as(author, "qaf_form_action", { id: form.id, action: "review", row_version: half.row_version }), ["REFUSED"]);
+    v = await draft(form.id);
+    const pair = await Promise.all(["Một", "Hai"].map((t) => outcome(save(v, form.id, (l) => { l.groups[1].title = `Thông tin lô ${t}`; }))));
+    note(T("hai cửa sổ lưu cùng lúc: một bên lưu, bên kia được báo"), pair.filter((x) => x.value).length === 1 && pair.filter((x) => x.error?.code === "CHANGED").length === 1, pair.map((x) => x.value ? "đã lưu" : x.error.message).join("; "));
+
+    const count = () => Promise.all(DATABASES.map(async (db) => JSON.stringify(await call(db, "qaf_records", { p: {} }))));
+    const before = await count();
+    const start = await must(T("mở nhập thử"), as(author, "qaf_form_trial", { id: form.id }));
+    const at = { factory: start.factories[0][0], package: start.pick };
+    const blank = await must(T("nạp tiêu chuẩn cho nhập thử"), as(author, "qaf_form_trial", { id: form.id, fields: at }));
+    const samples = Object.fromEntries(blank.samples.map((i) => [i.id, Object.fromEntries(i.cells.map(([no]) => [no, i.type === "NUMERIC" ? middle(i.limits) : "PASS"]))]));
+    const tried = await must(T("nhập thử đủ mẫu"), as(author, "qaf_form_trial", { id: form.id, fields: at, extra: { [key]: "B" }, samples }));
+    const cell = (page) => page.groups.flatMap((g) => g.cells ?? []).find((c) => c.key === key);
+    note(T("nhập thử tính kết quả và nhận trường mới"), tried.errors.length === 0 && tried.wrong.length === 0 && cell(tried)?.value === "B" && tried.samples.length > 0, `${tried.samples.length} chỉ tiêu; ${tried.std?.label ?? tried.std_state}`);
+    note(T("nhập thử không tạo phiếu nào"), JSON.stringify(await count()) === JSON.stringify(before));
+
+    const formStep = async (id, action, who, more = {}) => as(who, "qaf_form_action", { id, action, row_version: (await as(who, "qaf_form", { id })).row_version, ...more });
+    await must(T("gửi chờ phát hành"), formStep(form.id, "review", author));
+    await refused(T("người soạn không tự phát hành được"), formStep(form.id, "release", author), ["NOT_ALLOWED"]);
+    await must(T("người khác phát hành"), formStep(form.id, "release", boss));
+    await refused(T("biểu mẫu đã phát hành không sửa được"), as(author, "qaf_form_save", { id: form.id, row_version: 1, note: "", layout: layoutOf(v) }), ["STALE"]);
+    note(T("DB02 nhận trường, cấu trúc và biểu mẫu"), await nudge());
+    // lịch sử sửa cấu hình chỉ ghi ở DB01, nơi duy nhất được sửa
+    const same = async (fn, p) => { const [a, b] = await Promise.all([DB01, DB02].map(async (db) => JSON.stringify({ ...await as(boss, fn, p, db), history: null }))); return a === b; };
+    note(T("hai Database đọc giống nhau"), (await same("qaf_form", { id: form.id })) && (await same("qaf_field", { key })) && (await same("qaf_structure", place)));
+    await refused(T("DB02 không cho sửa tại chỗ"), as(author, "qaf_form_create", { code: `${code}-2`, title: "x", object_type: "PKG" }, DB02), ["CORE_READ_ONLY"]);
+    for (const fn of ["qaf_forms", "qaf_fields", "qaf_structures", "qaf_form_trial"]) { const guest = await outcome(rpc(DB01, null, fn, { p: {} })); note(T(`khách chưa đăng nhập bị từ chối (${fn})`), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối"); }
+
+    // phiếu thật lập bằng biểu mẫu mới, ở mỗi Database một phiếu; xong thì hủy
+    const token = people["thu.kt1"].token;
+    const records = [];
+    for (const db of DATABASES) {
+      const { entry_factories } = await rpc(db, token, "qaf_choices");
+      const r = await must(T(`${db.name}: lập phiếu bằng biểu mẫu mới`), rpc(db, token, "qaf_record_create", { p: { form: code, factory: String(entry_factories[0]), package: start.pick, request: crypto.randomUUID() } }));
+      await must(T(`${db.name}: lưu giá trị của trường mới`), rpc(db, token, "qaf_record_save", { p_id: r.id, p: { row_version: r.row_version, save_id: crypto.randomUUID(), session: "check", extra: { [key]: "B" } } }));
+      records.push([db, r.id]);
+    }
+    const next = await must(T("tạo phiên bản 2"), as(author, "qaf_form_action", { id: form.id, action: "new" }));
+    await must(T("phiên bản 2 bỏ trường thử"), save(await draft(next.id), next.id, (l) => l.groups.forEach((g) => { g.items = g.items.filter((i) => i.key !== key); })));
+    const diff = (await as(author, "qaf_form", { id: next.id })).diff;
+    note(T("phiên bản 2 chỉ ra chỗ khác phiên bản 1"), diff.version === "V1" && diff.lines.some((t) => t.startsWith("Bỏ trường")), diff.lines.join("; "));
+    await must(T("gửi phiên bản 2"), formStep(next.id, "review", author));
+    await must(T("phát hành phiên bản 2"), formStep(next.id, "release", boss));
+    await nudge();
+    for (const [db, id] of records) {
+      const page = await rpc(db, token, "qaf_record", { p_id: id });
+      note(T(`${db.name}: phiếu đã lập giữ nguyên phiên bản 1 và giá trị`), page.form.version === "V1" && cell(page)?.value === "B", `${page.record}, biểu mẫu ${page.form.version}`);
+      await must(T(`${db.name}: hủy phiếu thử`), rpc(db, token, "qaf_record_step", { p_id: id, p_step: "CANCEL", p: { seen: String(page.row_version), reason: why } }));
+    }
+
+    // dọn: ngừng dùng, không xóa
+    await refused(T("trường đang dùng trong cấu trúc thì không ngừng được"), fieldStep("retire", boss, { reason: why }), ["REFUSED"]);
+    await must(T("ngừng sử dụng biểu mẫu thử"), formStep(next.id, "retire", boss, { reason: why }));
+    await must(T("tạo cấu trúc phiên bản 2"), treeStep("new", author));
+    const other = (await as(author, "qaf_structure_form", place)).spare.find((f) => f.key !== key);
+    await must(T("cấu trúc phiên bản 2 thay trường thử bằng trường khác"), treeSave([{ key: other.key, label: "", required: false, readonly: false, default: "", widget: other.widget }]));
+    await release("cấu trúc phiên bản 2");
+    await must(T("ngừng dùng trường thử"), fieldStep("retire", boss, { reason: why }));
+    const kept = await call(DB01, "qaf_master_item", { p_code: made.code });
+    note(T("bao bì đã nhập giữ nguyên giá trị cũ"), JSON.stringify(kept).includes("Loại A"));
+    const last = await call(DB01, "qaf_master_form", { p: { code: made.code } });
+    await must(T("ngừng hẳn bao bì thử"), call(DB01, "qaf_master_save", { p: { ...item, type: undefined, code: made.code, schema: last.schema, row_version: last.row_version ?? 1, status: "RETIRED", values: { [key]: "A" } } }));
+    await must(T("ngừng hẳn nhóm thử"), call(DB01, "qaf_master_save", { p: { code: group.code, name: plain("Nhóm bao bì thử tự động"), schema: groupForm.schema, row_version: 1, status: "RETIRED", values: {} } }));
+    note(T("hai Database giống nhau sau khi dọn"), (await nudge()) && (await same("qaf_form", { id: next.id })) && (await same("qaf_field", { key })) && (await same("qaf_structure", place)));
+  }
+
   async function flow(db, people) {
     const T = (name) => `${db.name}: ${name}`;
     const as = (who, fn, args) => rpc(db, people[who].token, fn, args);
@@ -308,7 +431,7 @@ export async function checkPage(main, me) {
   }
 
   const run = button("Chạy kiểm tra", async () => {
-    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 6 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, thu.tc1, tạo 2 bao bì giả, 1 bộ bảng lấy mẫu giả, 1 bộ tiêu chuẩn giả và 1 phiếu giả ở mỗi Database, rồi khóa 6 tài khoản đó.", "Các phiếu giả đã duyệt được giữ lại, không xóa. Bao bì giả được chuyển sang Ngừng hẳn; tiêu chuẩn và bộ bảng giả được thu hồi."], choices: [["ok", "Đồng ý, chạy"]] });
+    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 6 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, thu.tc1, tạo 1 nhóm và 3 bao bì giả, 1 bộ bảng lấy mẫu giả, 1 bộ tiêu chuẩn giả, 1 trường, 1 cấu trúc và 1 biểu mẫu giả, 2 phiếu giả ở mỗi Database, rồi khóa 6 tài khoản đó.", "Không xóa gì: phiếu giả đã duyệt được giữ lại, phiếu lập bằng biểu mẫu giả được hủy; nhóm, bao bì, trường, biểu mẫu giả được chuyển sang ngừng dùng; tiêu chuẩn và bộ bảng giả được thu hồi."], choices: [["ok", "Đồng ý, chạy"]] });
     if (!yes) return;
     results.length = 0;
     body.replaceChildren();
@@ -320,6 +443,7 @@ export async function checkPage(main, me) {
       await passwords(people);
       await catalog(people);
       await standards(people);
+      await forms(people);
       const codes = [];
       for (const db of DATABASES) codes.push(await flow(db, people));
       await combined(codes);

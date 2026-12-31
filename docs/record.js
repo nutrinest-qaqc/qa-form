@@ -1,7 +1,7 @@
 // Trang phiếu: dựng theo cấu hình biểu mẫu do Database gửi về, không có phần riêng cho từng biểu mẫu.
 // Màn hình chỉ hiển thị và gửi lại. Quyền, tiêu chuẩn, số mẫu, đánh giá và kết luận do Database quyết định.
-import { call, currentToken, dbOf, other } from "./router.js";
-import { $, ask, fill, badge, button, CONCLUSION, dateBox, dateValue, day, fail, field, h, halfDate, isoOf, LEVEL, lines, partial, RESULT, rev, say, select, STATUS, table, time } from "./ui.js";
+import { call, currentToken, DB01, dbOf, other } from "./router.js";
+import { $, ask, fill, badge, button, choice, CONCLUSION, dateBox, dateValue, day, fail, field, h, halfDate, isoOf, LEVEL, lines, partial, RESULT, rev, say, select, STATUS, table, time } from "./ui.js";
 
 const AUTOSAVE_MS = 2500;
 const PF = { "Đ": "PASS", D: "PASS", P: "PASS", "ĐẠT": "PASS", PASS: "PASS", K: "FAIL", F: "FAIL", "KHÔNG ĐẠT": "FAIL", FAIL: "FAIL", N: "N/A", NA: "N/A", "N/A": "N/A" };
@@ -33,8 +33,19 @@ export function outside(text, limits) {
   return low || high;
 }
 
-export async function recordPage(main, id) {
-  const db = dbOf(id);
+// Bề rộng, căn lề, vị trí nhãn theo cấu hình của biểu mẫu; không chọn thì theo kiểu dữ liệu.
+const CORE_KIND = { factory: "fac", package: "obj", qty_uom: "unit", supplier_org: "org", manufacturer_org: "org", lid_supplier_org: "org", lid_manufacturer_org: "org" };
+const TYPE_KIND = { date: "date", time: "time", datetime: "dtime", int: "qty", decimal: "dec", longtext: "long", enum: "enum", pass_fail: "enum" };
+function frame(cell) {
+  const kind = cell.kind !== "field" ? "auto" : cell.widget === "buttons" && !cell.ro ? "seg" : cell.group === "fields" && CORE_KIND[cell.key] ? CORE_KIND[cell.key] : cell.type === "master_ref" ? "ref" : cell.widget === "textarea" || cell.key === "note" ? "long" : cell.unit?.trim().startsWith("%") ? "pct" : TYPE_KIND[cell.type] ?? "text";
+  const v = cell.view ?? {};
+  const align = v.align || (["date", "time", "dtime", "unit"].includes(kind) ? "center" : ["qty", "dec", "pct"].includes(kind) ? "right" : "left");
+  return `${v.w ? `w-${v.w}` : `k-${kind}`} a-${align}${v.label === "left" ? " l-left" : ""}`;
+}
+
+// trial: nhập thử một biểu mẫu. Cùng trang này, nhưng Database tính rồi hoàn tác hết; không tự lưu, không có phiếu.
+export async function recordPage(main, id, trial = null) {
+  const db = trial ? DB01 : dbOf(id);
   const session = crypto.randomUUID();
   let page;
   let saved; // nội dung lần lưu gần nhất, dạng chuỗi
@@ -46,6 +57,7 @@ export async function recordPage(main, id) {
   let holdConclusion = null;
   let gone = []; // dòng lô đã lưu mà người dùng bấm xóa
   let elsewhere = [];
+  const folded = {}; // nhóm người dùng tự mở hoặc đóng
 
   const status = h("span", { id: "savestate", role: "status" });
   const setStatus = (text, bad = false) => {
@@ -152,6 +164,7 @@ export async function recordPage(main, id) {
   };
   const changed = () => {
     if (!page.flags.editable) return;
+    if (trial) return setStatus("Đã thay đổi, bấm Tính thử để tính lại.");
     halted = "";
     setStatus("Có thay đổi, sắp tự lưu…");
     schedule();
@@ -166,6 +179,8 @@ export async function recordPage(main, id) {
   const control = (cell) => {
     const data = { g: cell.group, k: cell.key };
     const props = { data, oninput: changed, id: `f-${cell.group}-${cell.key}` };
+    const list = cell.options ?? (cell.type === "pass_fail" ? [["PASS", "Đạt"], ["FAIL", "Không đạt"]] : null);
+    if (list && cell.widget === "buttons") return choice(list, cell.value, { ...props, "aria-label": cell.label });
     if (cell.options) return select([["", "— Chọn —"], ...cell.options], cell.value, props);
     if (cell.type === "pass_fail") return select([["", "— Chưa chọn —"], ["PASS", "Đạt"], ["FAIL", "Không đạt"]], cell.value, props);
     if (cell.type === "date") return dateBox(cell.value, props);
@@ -176,11 +191,21 @@ export async function recordPage(main, id) {
   };
   // Các mục Database luôn đòi khi nộp, kể cả khi biểu mẫu không đánh dấu bắt buộc.
   const must = (cell) => cell.star || (cell.group === "fields" && [...(page.lots ? [] : ["received_qty", "qty_uom", "lot_no"]), "factory", "package", "supplier_org", "received_date", "inspection_date"].includes(cell.key));
-  const groups = () => page.groups.filter((g) => g.cells?.length).map((g) =>
-    h("section", { class: "card" }, h("h2", {}, g.title), h("div", { class: "fields" }, g.cells.map((cell) => {
-      const label = `${cell.label}${cell.unit ? ` (${cell.unit})` : ""}${must(cell) ? " *" : ""}`;
-      return cell.ro ? h("div", { class: page.flags.editable ? "field auto" : "field" }, h("span", {}, label), h("b", {}, cell.text || "—"), cell.hint ? h("small", {}, cell.hint) : null) : field(label, control(cell), cell.hint);
-    }))));
+  const cellBox = (cell) => {
+    const beside = cell.unit && cell.view?.unit !== "label";
+    const label = `${cell.label}${cell.unit && !beside ? ` (${cell.unit})` : ""}${must(cell) && !cell.ro ? " *" : ""}`;
+    const unit = beside ? h("span", { class: "un" }, cell.unit) : null;
+    const input = cell.ro ? h("b", {}, cell.text || "—") : control(cell);
+    const node = h(cell.ro || input.classList.contains("seg") ? "div" : "label", { class: `field ${frame(cell)}${unit ? " has-un" : ""}${cell.ro ? (page.flags.editable ? " auto" : "") : must(cell) ? " need" : ""}` }, h("span", {}, label), unit ? h("span", { class: "ctl" }, input, unit) : input, [cell.view?.help, cell.hint].filter(Boolean).map((t) => h("small", {}, t)));
+    return cell.view?.br ? [h("i", { class: "br" }), node] : node;
+  };
+  // Nhóm “đóng sẵn” vẫn mở khi còn ô bắt buộc chưa nhập.
+  const groups = () => page.groups.filter((g) => g.cells?.length).map((g) => {
+    const body = h("div", { class: "fl" }, g.cells.map(cellBox));
+    if (g.view?.fixed) return h("section", { class: "card" }, h("h2", {}, g.title), body);
+    const lost = page.flags.editable ? g.cells.filter((c) => !c.ro && must(c) && !c.value).length : 0;
+    return h("details", { class: "card sec", open: folded[g.key] ?? (!g.view?.closed || lost > 0) }, h("summary", { onclick: (e) => { folded[g.key] = !e.currentTarget.parentNode.open; } }, h("h2", {}, g.title)), body);
+  });
 
   const autoLot = (iso) => (iso ? iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(2, 4) : "—");
   const lotRow = (l = {}) => {
@@ -282,7 +307,7 @@ export async function recordPage(main, id) {
   };
   const samples = () => {
     if (!page.samples.length) return h("p", { class: "empty" }, "Chưa có chỉ tiêu: phiếu chưa chọn được tiêu chuẩn.");
-    return h("div", { class: "scroll" }, h("table", { class: "samples" }, h("thead", {}, h("tr", {}, ["Chỉ tiêu", "Yêu cầu", "Lấy mẫu", "Kết quả từng mẫu", "Đánh giá"].map((t) => h("th", {}, t)))), h("tbody", {}, page.samples.map((i) => {
+    return h("div", { class: "scroll" }, h("table", { class: `samples d-${page.form.view?.density || "normal"}` }, h("thead", {}, h("tr", {}, ["Chỉ tiêu", "Yêu cầu", "Lấy mẫu", "Kết quả từng mẫu", "Đánh giá"].map((t) => h("th", {}, t)))), h("tbody", {}, page.samples.map((i) => {
       const a = page.indicators.find((x) => x.id === i.id) ?? {};
       const plan = [a.n ? `n = ${a.n}${i.sample_unit ? ` ${i.sample_unit}` : ""}` : "—", a.ac !== null && a.ac !== undefined ? `Ac ${a.ac} / Re ${a.re}` : null, i.aql ? `AQL ${i.aql}${i.letter ? `, mã ${i.letter}` : ""}` : null, i.accept_rule === "ALL" ? "Mọi mẫu phải đạt" : null];
       return h("tr", { data: { ind: String(i.id) } }, h("td", {}, h("b", {}, i.name), i.unit ? ` (${i.unit})` : null, i.method ? h("small", {}, i.method) : null), h("td", {}, i.limits?.text ?? "—"), h("td", {}, plan.filter(Boolean).map((t) => h("small", {}, t))),
@@ -325,6 +350,7 @@ export async function recordPage(main, id) {
     const c = page.conclusion;
     const d = page.decision;
     paintConclusion();
+    if (trial) return h("div", {}, conclusionState, h("p", { class: "help" }, "Chọn kết luận và ba cấp xác nhận chỉ có trên phiếu thật."));
     if (!c) return null;
     if (!page.flags.editable) {
       const v = { ...(d?.draft ?? {}), ...Object.fromEntries(Object.entries(d ?? {}).filter(([, x]) => x !== null)) };
@@ -435,7 +461,7 @@ export async function recordPage(main, id) {
       page.reopen_reason ? h("p", { class: "note" }, h("b", {}, "Lý do mở lại: "), page.reopen_reason) : null,
       page.returned ? h("p", { class: "note bad" }, h("b", {}, `Bị trả lại bởi ${page.returned.name}, ${time(page.returned.at)}: `), page.returned.reason) : null,
       page.std_misfit ? h("p", { class: "note bad" }, page.std_misfit) : null,
-      page.std_notice ? h("p", { class: "note" }, `${page.std_notice} Phiếu vẫn giữ tiêu chuẩn đã chọn. `, page.flags.editable && page.rev === 1 ? button("Dùng tiêu chuẩn hiện hành", async () => {
+      page.std_notice ? h("p", { class: "note" }, `${page.std_notice} Phiếu vẫn giữ tiêu chuẩn đã chọn. `, page.flags.editable && !trial && page.rev === 1 ? button("Dùng tiêu chuẩn hiện hành", async () => {
         if (!(await flush())) return;
         const p = { ...collect(), row_version: page.row_version, save_id: crypto.randomUUID(), session, refresh: true };
         const go = () => call(db, "qaf_record_save", { p_id: id, p });
@@ -460,16 +486,18 @@ export async function recordPage(main, id) {
     const std = page.std;
     const units = page.units.length ? h("div", { class: "fields" }, page.units.map((u) => field(u.unit ? `Số ${u.unit} có trong lô${page.qty_uom && page.received_qty ? " *" : " (nếu lô tính theo đơn vị khác)"}` : "Số đơn vị có thể lấy mẫu trong lô (nếu biết)", h("input", { type: "text", inputmode: "decimal", value: u.value ?? "", data: { g: "units", k: String(u.key) }, oninput: changed }), `Kế hoạch cần nhiều nhất ${u.n} mẫu.`))) : null;
     fill(main, [
-      h("header", { class: "card head" }, h("div", {}, h("h1", {}, `${page.form.code} — ${page.form.title}`), h("p", {}, h("b", {}, page.record), ` · Biểu mẫu phiên bản ${page.form.version} · Lập bởi ${page.author} · ${page.db} `, badge(page.status, page.status_name))),
+      trial ? h("header", { class: "card head" }, h("div", {}, h("h1", {}, `Nhập thử: ${page.form.code} — ${page.form.title}`), h("p", {}, `Biểu mẫu phiên bản ${page.form.version} · Không tạo phiếu, không lưu gì.`)), trial.bare ? null : h("nav", { class: "buttons" }, h("a", { href: `#/forms/${id}/trial`, class: "btn plain small" }, "Chọn đối tượng khác"), h("a", { href: `#/forms/${id}/look`, class: "btn plain small" }, "Xem bố cục"), h("a", { href: `#/forms/${id}`, class: "btn plain small" }, "Về biểu mẫu")))
+      : h("header", { class: "card head" }, h("div", {}, h("h1", {}, `${page.form.code} — ${page.form.title}`), h("p", {}, h("b", {}, page.record), ` · Biểu mẫu phiên bản ${page.form.version} · Lập bởi ${page.author} · ${page.db} `, badge(page.status, page.status_name))),
         h("nav", { class: "buttons" }, h("a", { href: `#/record/${id}/history`, class: "btn plain small" }, "Lịch sử và Revision"), page.revisions.length > 1 ? page.revisions.filter((r) => String(r.id) !== String(id)).map((r) => h("a", { href: `#/record/${r.id}`, class: "btn plain small" }, `${rev(r.rev)}: ${r.status_name}`)) : null)),
       page.data_use === "UAT" ? h("p", { class: "note" }, "Phiếu UAT, không dùng để quyết định lô hàng chính thức.") : null,
       page.flags.editable ? h("p", { class: "help" }, h("span", { class: "key need" }, "Vàng nhạt, có *"), " bắt buộc nhập trước khi nộp · ", h("span", { class: "key" }, "Trắng"), " không bắt buộc · ", h("span", { class: "key auto" }, "Xám"), " hệ thống tự điền") : null,
-      notices(), groups(), lots(),
+      trial && page.errors.length ? h("div", { class: "note bad", role: "alert" }, h("b", {}, "Cần sửa:"), h("ul", {}, page.errors.map((t) => h("li", {}, t)))) : null, notices(), groups(), lots(),
       h("section", { class: "card" }, h("h2", {}, "Kết quả kiểm tra"), h("p", { class: std ? "" : "bad" }, std ? ["Tiêu chuẩn: ", h("b", {}, std.label), ` — ${std.name}, hiệu lực từ ${day(std.from)}${std.to ? ` đến ${day(std.to)}` : ""}. Nguồn: ${std.source ?? "—"}`] : page.std_state === "CONFLICT" ? "Có nhiều tiêu chuẩn cùng khớp lô này (xung đột)." : "Chưa có tiêu chuẩn áp dụng cho lô này."), units, samples(),
         page.flags.editable && page.samples.length ? h("p", { class: "help" }, "Enter: mẫu kế tiếp. Mũi tên: di chuyển. Đ: Đạt, K: Không đạt, N: N/A, Delete: xóa. Có thể dán nhiều ô từ Excel.") : null),
       conditions(),
-      h("section", { class: "card" }, h("h2", {}, "Kết luận, ghi chú và xác nhận"), conclusion(), page.groups.some((g) => g.cells?.some((c) => c.key === "note")) ? null : page.flags.editable ? field("Ghi chú của phiếu", control({ group: "fields", key: "note", value: page.note })) : h("p", {}, "Ghi chú: ", page.note || "—"), h("h3", {}, "Xác nhận điện tử 3 cấp"), confirms()),
-      h("footer", { class: "bar" }, page.flags.editable ? button("Lưu", async () => { halted = ""; if (await flush()) setStatus(`Đã lưu lúc ${time(page.saved_at)}.`); }) : null, actions(), button("Tải lại", async () => { pending = null; clearTimeout(timer); await reload(); setStatus(""); }, { class: "plain" }), status, page.why ? h("span", { class: "help" }, page.why) : null,
+      h("section", { class: "card" }, h("h2", {}, "Kết luận, ghi chú và xác nhận"), conclusion(), page.groups.some((g) => g.cells?.some((c) => c.key === "note")) ? null : page.flags.editable ? field("Ghi chú của phiếu", control({ group: "fields", key: "note", value: page.note })) : h("p", {}, "Ghi chú: ", page.note || "—"), trial ? null : [h("h3", {}, "Xác nhận điện tử 3 cấp"), confirms()]),
+      trial ? h("footer", { class: "bar" }, button("Tính thử", compute), status, h("span", { class: "help" }, "Không lưu dữ liệu."))
+      : h("footer", { class: "bar" }, page.flags.editable ? button("Lưu", async () => { halted = ""; if (await flush()) setStatus(`Đã lưu lúc ${time(page.saved_at)}.`); }) : null, actions(), button("Tải lại", async () => { pending = null; clearTimeout(timer); await reload(); setStatus(""); }, { class: "plain" }), status, page.why ? h("span", { class: "help" }, page.why) : null,
         page.flags.can_submit ? stopList() : null),
     ]);
     if (page.flags.editable) saved = JSON.stringify(collect());
@@ -489,6 +517,33 @@ export async function recordPage(main, id) {
       }).catch(() => {});
     }
   }
+
+  // Ô nhập sai không có trong câu trả lời: đặt lại đúng chữ vừa gõ để người dùng sửa, không phải gõ lại.
+  const keepTyped = (sent) => {
+    if (page.errors.length) {
+      for (const cell of page.groups.flatMap((g) => g.cells ?? [])) if (!cell.ro && sent[cell.group]?.[cell.key] !== undefined) cell.value = sent[cell.group][cell.key];
+      for (const u of page.units) u.value = sent.units[u.key] ?? u.value;
+      if (page.lots) page.lots.rows = sent.lots.rows;
+    }
+    for (const i of page.samples) for (const c of i.cells) c[1] ||= sent.samples[i.id]?.[c[0]] ?? "";
+  };
+  async function compute() {
+    const sent = page ? collect() : { fields: trial.fields };
+    setStatus("Đang tính…");
+    try {
+      const answer = await call(db, "qaf_form_trial", { p: { id, ...sent } });
+      const again = Boolean(page);
+      page = answer;
+      if (again) keepTyped(sent);
+      render();
+      for (const [k, n] of page.wrong) main.querySelector(`[data-g=samples][data-k="${k}"][data-n="${n}"]`)?.classList.add("oor");
+      setStatus(page.errors.length ? `Còn ${page.errors.length} chỗ cần sửa, xem đầu trang.` : again ? "Đã tính xong." : "", page.errors.length > 0);
+    } catch (error) {
+      if (!page) throw error;
+      setStatus(lines(error).join(" "), true);
+    }
+  }
+  if (trial) return compute();
 
   const hide = () => { if (document.visibilityState === "hidden" && dirty() && !halted) save(true).catch(() => {}); };
   document.addEventListener("visibilitychange", hide);

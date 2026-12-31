@@ -59,13 +59,13 @@ export async function loadPage(main) {
     note("Không người nào bị dừng giữa chừng", !wrong.length, wrong.join("; ") || `${m.calls.length} lời gọi trong ${Math.round(m.took)} giây (${(m.calls.length / m.took).toFixed(1)} lời gọi mỗi giây)`);
     for (const db of DATABASES) {
       const p95 = Math.round(m.p95(WRITES, db.name));
-      note(`${db.name}: 95% lần ghi xong trong 3 giây`, p95 > 0 && p95 <= LIMIT, `${p95} ms`);
+      note(`${db.name}: 95% lần ghi xong trong 3 giây`, p95 > 0 && p95 <= LIMIT, p95 ? `${p95} ms` : "Không có lần ghi nào vào Database này");
     }
     note("Lỗi mạng hoặc máy chủ trong lúc chạy", null, `${m.faults.length} lần${m.faults.length ? `: ${[...new Set(m.faults.map((f) => `${f.db} ${f.status || "không trả lời"} ${f.message}`))].slice(0, 4).join("; ")}` : ""}; giả lập mất câu trả lời ${m.lost} lần`);
     const back = new Meter(), bad = await verify(made, users[0], back), parts = Object.fromEntries(DATABASES.map((d) => [d.name, made.filter((r) => r.db === d.name).length]));
     note("Đọc lại từng phiếu: không mất, không trùng, đúng số liệu", !bad.length && made.length > 0, bad.slice(0, 5).join("; ") || `${made.length} phiếu, ${made.reduce((n, r) => n + r.cells, 0)} ô mẫu`);
     note("Mọi phiếu đã phê duyệt", made.every((r) => r.status === "APPROVED"), `${made.filter((r) => r.status === "APPROVED").length}/${made.length}`);
-    note("Router chia phiếu cho cả hai Database", made.length < 4 || Object.values(parts).every(Boolean), Object.entries(parts).map(([k, v]) => `${k}: ${v}`).join(", "));
+    note("Router chia phiếu cho cả hai Database", made.length < 10 || Object.values(parts).every((n) => n >= made.length / 10), Object.entries(parts).map(([k, v]) => `${k}: ${v}`).join(", "));
     return made;
   }
 

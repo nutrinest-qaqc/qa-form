@@ -179,26 +179,48 @@ export async function healthAll() {
   return results.map((r, i) => ({ db: DATABASES[i], health: r.value ?? null, error: r.reason ?? null }));
 }
 
-// Nơi còn trống nhiều hơn; ngang nhau (cùng số %) thì nơi ít phiếu hơn. DB02 chỉ được chọn khi danh mục đã bằng DB01.
-export function order(states) {
+// Thứ tự thử khi tạo phiếu. Chênh nhau từ 5% dung lượng, hoặc chỉ một bên đã tới 70%: vào bên trống hơn.
+// Chênh ít hơn: chia phiếu cho cả hai để không dồn người dùng vào một máy chủ, bên trống hơn được phần nhiều hơn; mã yêu cầu quyết định bên nào.
+// DB02 chỉ được chọn khi danh mục đã bằng DB01.
+const NEAR = 5;
+export function order(states, request = "") {
   const main = states.find((s) => s.db === DB01)?.health;
-  return states
+  const open = states
     .filter((s) => s.health?.can_create && (s.db === DB01 || !main || s.health.core_no === main.core_no))
-    .sort((a, b) => Math.floor(a.health.used_pct) - Math.floor(b.health.used_pct) || a.health.records - b.health.records)
-    .map((s) => s.db);
+    .sort((a, b) => (a.health.used_pct >= 70) - (b.health.used_pct >= 70) || a.health.used_pct - b.health.used_pct);
+  const [one, two] = [DB01, DB02].map((db) => open.find((s) => s.db === db)?.health.used_pct);
+  if (open.length === 2 && (one >= 70) === (two >= 70) && Math.abs(two - one) < NEAR) {
+    const draw = (parseInt(request.slice(0, 8), 16) || 0) / 2 ** 32;
+    return draw < 0.5 + (two - one) / (2 * NEAR) ? [DB01, DB02] : [DB02, DB01];
+  }
+  return open.map((s) => s.db);
 }
 
 // Không có trả lời thì chỉ hỏi lại đúng Database đó bằng cùng mã yêu cầu; bên kia có thể tạo trùng.
-// Database trả lời rõ là không nhận phiếu mới thì mới chuyển sang bên kia.
+// Người dùng bấm lại sau đó cũng vậy, kể cả khi Database ấy đang mất kết nối. Database trả lời rõ là không nhận phiếu mới thì mới chuyển sang bên kia.
+const unsure = new Map();
 export async function createRecord(args, request = crypto.randomUUID()) {
   const p = { ...args, request };
-  let last = new ApiError("Không Database nào nhận phiếu mới. Hãy báo người quản trị.");
-  for (const db of order(await healthAll())) {
+  const make = async (db) => {
+    unsure.set(request, db);
     try {
       return await call(db, "qaf_record_create", { p }).catch((error) => {
         if (error.status !== 0) throw error;
         return call(db, "qaf_record_create", { p });
       });
+    } catch (error) {
+      if (error.status !== 0) unsure.delete(request);
+      else error.message = `${db.name} không trả lời nên chưa biết phiếu đã được lập hay chưa. Hãy bấm Lập phiếu lần nữa; hệ thống không lập hai phiếu. Nếu vẫn không được, hãy đóng hộp này và khi có kết nối thì xem lại danh sách phiếu trước khi lập phiếu mới.`;
+      throw error;
+    }
+  };
+  let last = new ApiError("Không Database nào nhận phiếu mới. Hãy báo người quản trị.");
+  const asked = unsure.get(request);
+  for (const db of asked ? [asked, ...order(await healthAll(), request).filter((d) => d !== asked)] : order(await healthAll(), request)) {
+    try {
+      const made = await make(db);
+      unsure.delete(request);
+      return made;
     } catch (error) {
       if (error.code !== "NO_NEW_RECORDS") throw error;
       last = error;

@@ -60,7 +60,7 @@ const middle = (l) => (!l ? "1" : l.exact !== null ? l.exact : l.lo !== null && 
 // Lập một phiếu từ đầu đến lúc nộp. rest: nghỉ giữa hai thao tác; only: ép vào một Database; middle: việc xen vào lúc phiếu đang nhập dở.
 export async function inspect(m, user, plan, { date, rest = async () => {}, lose = 0, only = null, middle: half = null }) {
   const health = await Promise.all(DATABASES.map((db) => m.ask(user, db, "qaf_health", {}, { tries: 1 }).then((h) => ({ db, health: h }), () => ({ db, health: null }))));
-  const p = { form: plan.form, factory: plan.factory, package: plan.package, request: crypto.randomUUID() }, places = only ? [only] : order(health);
+  const p = { form: plan.form, factory: plan.factory, package: plan.package, request: crypto.randomUUID() }, places = only ? [only] : order(health, p.request);
   let made = null;
   for (const db of places) {
     try { made = { ...(await m.ask(user, db, "qaf_record_create", { p }, { lose })), db }; break; } catch (error) { if (error.code !== "NO_NEW_RECORDS") throw error; }

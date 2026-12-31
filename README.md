@@ -3,7 +3,7 @@
 Một trang Web, hai Database Supabase dùng chung (DB01, DB02). Địa chỉ: https://nutrinest-qaqc.github.io/qa-form/
 
 **Giai đoạn hiện tại: bản thử với dữ liệu giả, chưa vận hành chính thức.**
-Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, in PDF và xuất Excel một phiếu, xuất danh sách phiếu, xuất dữ liệu tổng hợp của cả hai Database, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, thư viện trường, cấu trúc danh mục, biểu mẫu và nhập thử, đồng bộ hai Database.
+Trang Web đã có: thử tải, mất mạng và đầy dung lượng (chỉ ở giai đoạn thử), đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, in PDF và xuất Excel một phiếu, xuất danh sách phiếu, xuất dữ liệu tổng hợp của cả hai Database, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, thư viện trường, cấu trúc danh mục, biểu mẫu và nhập thử, đồng bộ hai Database.
 
 | Thư mục | Nội dung |
 |---|---|

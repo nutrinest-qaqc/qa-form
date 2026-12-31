@@ -95,8 +95,23 @@ export async function recordsPage(main, query, me) {
     count.textContent = `${body.children.length} / ${list.total} phiếu`;
     more.hidden = !list.more;
   };
+  // Đọc hết danh sách theo bộ lọc đang xem rồi mới tạo tệp, không chỉ phần đã hiện trên màn hình.
+  const exportList = async (format) => {
+    const { hand, LIST_MOST, makeList } = await import("./export.js");
+    say("Đang tạo tệp…");
+    const whole = new RecordList(Object.fromEntries(query)), ids = [];
+    while (ids.length < LIST_MOST) { const rows = await whole.next(200); if (!rows.length) break; ids.push(...rows.map((r) => r.id)); }
+    if (whole.missing.length) throw new Error(`Không đọc được ${whole.missing.join(", ")} nên không tạo tệp: danh sách phải có đủ hai Database. Hãy thử lại sau.`);
+    if (!ids.length) throw new Error("Không có phiếu nào để xuất.");
+    if (whole.total > LIST_MOST && !(await ask({ title: "Danh sách dài hơn một tệp", messages: [`Có ${whole.total.toLocaleString("vi-VN")} phiếu. Tệp danh sách chỉ nhận ${LIST_MOST.toLocaleString("vi-VN")} phiếu đầu theo thứ tự đang xem. Để có đủ, hãy lọc hẹp hơn hoặc dùng “Xuất dữ liệu tổng hợp”.`], choices: [["ok", "Xuất phần đầu"]] }))) return;
+    const { name, blob } = await makeList(ids.slice(0, LIST_MOST), format, { form: query.get("form") ?? "", filters: query.toString() });
+    hand(name, blob);
+    say(`Đã tạo tệp ${name}, ${Math.min(ids.length, LIST_MOST)} phiếu.`);
+  };
+  const exports = h("p", { class: "buttons" }, button("Xuất Excel", () => exportList("xlsx"), { class: "plain small" }), button("Xuất PDF", () => exportList("pdf"), { class: "plain small" }),
+    me.perms.includes("iqc.export_dataset") ? h("a", { href: `#/dataset?${query}`, class: "btn plain small" }, "Xuất dữ liệu tổng hợp") : null);
   fill(main, h("header", { class: "head" }, h("h1", {}, "Phiếu kiểm tra"), me.perms.includes("iqc.add_iqcrecord") ? button("Lập phiếu mới", newRecord) : null),
-    h("details", { open: [...query.keys()].length > 0 }, h("summary", {}, "Tìm và lọc"), form), warn, count,
+    h("details", { open: [...query.keys()].length > 0 }, h("summary", {}, "Tìm và lọc"), form), warn, exports, count,
     h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Phiếu", "Ngày nhận", "Biểu mẫu", "Đối tượng", "Lô", "Nhà cung cấp", "Nhà máy", "Trạng thái", "Kết luận"].map((t) => h("th", {}, t)))), body)), more);
   await next();
 }

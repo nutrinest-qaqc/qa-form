@@ -135,7 +135,7 @@ export async function changePassword(current, next) {
 }
 
 // ------------------------------------------------------------------ gọi hàm của Database
-const LONG = new Set(["qaf_fake_load", "qaf_sync_start", "qaf_sync_now"]); // Database cho các hàm này chạy tới 60 giây
+const LONG = new Set(["qaf_fake_load", "qaf_sync_start", "qaf_sync_now", "qaf_dataset_size", "qaf_dataset_begin", "qaf_dataset_rows"]); // Database cho các hàm này chạy tới 60 giây
 
 export const rpc = (db, token, name, args = {}) =>
   send(`${db.url}/rest/v1/rpc/${name}`, {
@@ -170,6 +170,7 @@ export const setPassword = async (username, password) =>
 
 export const currentToken = () => bearer();
 export const dbOf = (id) => (Number(id) >= 1e12 ? DB02 : DB01); // mã nội bộ của DB02 bắt đầu từ 10^12
+export const split = (ids) => DATABASES.map((db) => [db, ids.filter((id) => dbOf(id) === db)]).filter(([, own]) => own.length);
 export const other = (db) => (db === DB01 ? DB02 : DB01);
 const both = (name, args) => Promise.allSettled(DATABASES.map((db) => call(db, name, args)));
 

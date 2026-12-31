@@ -77,10 +77,10 @@ class Font {
 
 export class Pdf {
   // fonts: {regular, bold}, mỗi cái là ArrayBuffer của tệp .ttf
-  constructor({ title, line, foot, fonts }) {
+  constructor({ title, line, foot, fonts, wide = false }) {
     Object.assign(this, { title, line, foot });
     this.fonts = { n: new Font(fonts.regular, "NotoSans-Regular"), b: new Font(fonts.bold, "NotoSans-Bold") };
-    this.W = 210 * MM; this.H = 297 * MM; this.left = 12 * MM; this.width = this.W - 24 * MM; this.top = this.H - 16 * MM; this.bottom = 14 * MM;
+    [this.W, this.H] = wide ? [297 * MM, 210 * MM] : [210 * MM, 297 * MM]; this.left = 12 * MM; this.width = this.W - 24 * MM; this.top = this.H - 16 * MM; this.bottom = 14 * MM;
     this.marks = new Set(); this.pages = []; this.unknown = new Set();
     this.#page();
   }

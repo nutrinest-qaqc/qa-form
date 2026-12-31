@@ -1,5 +1,6 @@
 import { call, DB01, mustChange, signedIn, signIn, signOut, whenSignedOut, workCount, dbOf } from "./router.js";
 import { forgetChoices, openCode, recordsPage, workPage } from "./lists.js";
+import { datasetPage } from "./dataset_page.js";
 import { historyPage, leaveRecord, openRecord, recordPage, restandardPage } from "./record.js";
 import { accountsPage, passwordPage, systemPage } from "./admin.js";
 import { checkPage } from "./check.js";
@@ -98,6 +99,7 @@ async function route() {
   const view = {
     work: () => workPage(target, q),
     records: () => recordsPage(target, q, me),
+    dataset: () => datasetPage(target, q),
     record: () => ({ history: () => historyPage(target, id), restandard: () => restandardPage(target, id) })[part]?.() ?? recordPage(main, id),
     master: () => (!id ? masterList(target, q, me) : id === "new" ? masterForm(target, { type: part ?? "" }, q) : part === "edit" ? masterForm(target, { code: id }, q) : masterPage(target, id, me)),
     standards: () => {
@@ -137,7 +139,7 @@ async function route() {
   } finally {
     if (turn === drawing) main.classList.remove("busy");
   }
-  for (const a of $("top").querySelectorAll("a")) a.classList.toggle("on", (page === "fields" || page === "structures" || page === "forms") && a.textContent === "Biểu mẫu" || a.getAttribute("href") === `#/${{ sampling: "standards", links: "master", fields: "forms", structures: "forms" }[page] ?? page}`);
+  for (const a of $("top").querySelectorAll("a")) a.classList.toggle("on", (page === "fields" || page === "structures" || page === "forms") && a.textContent === "Biểu mẫu" || a.getAttribute("href") === `#/${{ dataset: "records", sampling: "standards", links: "master", fields: "forms", structures: "forms" }[page] ?? page}`);
 }
 
 addEventListener("hashchange", () => route().catch(fail));

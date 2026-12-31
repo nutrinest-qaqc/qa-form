@@ -4,7 +4,9 @@ import { DATABASES } from "./config.js";
 import { loadFake, randomPassword } from "./admin.js";
 import { ApiError, askToken, call, DB01, DB02, findRecord, healthAll, myWork, nudge, order, RecordList, rpc, send, setPassword } from "./router.js";
 import { ask, fill, button, h, table, time } from "./ui.js";
-import { loadFonts, recordPdf, recordXlsx } from "./export.js";
+import { loadFonts, makeList, recordPdf, recordXlsx } from "./export.js";
+import { fileName, makeDataset } from "./dataset.js";
+import { COLUMNS } from "./columns.js";
 
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
@@ -432,6 +434,49 @@ export async function checkPage(main, me) {
     note("Phiên đang dùng của người quản trị không bị ảnh hưởng", (await call(DB01, "qaf_me")).id === me.id);
   }
 
+  // Đọc lại một phần trong tệp Excel vừa tạo.
+  const unpack = async (blob, path) => {
+    const bytes = new Uint8Array(await blob.arrayBuffer()), view = new DataView(bytes.buffer), end = bytes.length - 22;
+    for (let at = view.getUint32(end + 16, true), n = view.getUint16(end + 10, true); n; n--) {
+      const size = view.getUint16(at + 28, true), name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + size)), from = view.getUint32(at + 42, true);
+      if (name === path) {
+        const start = from + 30 + view.getUint16(from + 26, true) + view.getUint16(from + 28, true), part = blob.slice(start, start + view.getUint32(at + 20, true));
+        return view.getUint16(at + 10, true) ? new Response(part.stream().pipeThrough(new DecompressionStream("deflate-raw"))).text() : part.text();
+      }
+      at += 46 + size + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+    }
+    throw new Error(`Không có ${path}`);
+  };
+
+  async function dataset(people, codes) {
+    const as = (user) => (db, name, args) => rpc(db, people[user].token, name, args), T = (text) => `Xuất tổng hợp: ${text}`;
+    const filter = { form: FORM, rev: "all", status: "ALL" };
+    const sizes = [];
+    for (const db of DATABASES) sizes.push(await must(T(`đếm phạm vi, ${db.name}`), as("thu.ql1")(db, "qaf_dataset_size", { p: filter })));
+    const total = sizes.reduce((n, s) => n + s.total, 0), start = performance.now();
+    const { name, blob, data } = await must(T("tạo một tệp từ hai Database"), makeDataset(filter, sizes[0].environment, sizes[0].use, () => true, as("thu.ql1")));
+    const seconds = ((performance.now() - start) / 1000).toFixed(1), sheet = await unpack(blob, "xl/worksheets/sheet1.xml"), strings = await unpack(blob, "xl/sharedStrings.xml");
+    note(T("số dòng trong tệp bằng tổng số dòng hai Database báo"), sheet.split("<row ").length - 2 === total && data.total === total && sizes.every((s) => s.total > 0), `${sizes.map((s) => s.total).join(" + ")} = ${total} dòng, ${Math.round(blob.size / 1024)} KB, ${seconds} giây`);
+    note(T("có phiếu của cả hai Database, một trang tính, đủ cột"), codes.every((c) => strings.includes(`>${c}<`)) && (await unpack(blob, "xl/workbook.xml")).split("<sheet ").length === 2 && sheet.split("</row>")[0].split("<c ").length - 1 === COLUMNS.length, `${codes.join(", ")}; ${COLUMNS.length} cột`);
+    note(T("tên tệp có môi trường và thời điểm"), /^QA-FORM_(FAKE|REAL)(_UAT)?_du_lieu_tong_hop_\d{8}_\d{6}\.xlsx$/.test(name), name);
+    const away = await outcome(makeDataset(filter, sizes[0].environment, sizes[0].use, () => true, (db, fn, args) => (db === DB02 && fn === "qaf_dataset_rows" ? Promise.reject(new ApiError("mất mạng giả", { status: 0 })) : as("thu.ql1")(db, fn, args))));
+    note(T("mất một Database giữa chừng thì không có tệp"), Boolean(away.error), away.error?.message ?? "Vẫn tạo tệp");
+    for (const db of DATABASES) {
+      await refused(T(`người kiểm tra không có quyền, ${db.name}`), as("thu.kt1")(db, "qaf_dataset_begin", { p: filter, p_name: fileName("FAKE", "TEST"), p_ticket: null }), ["NOT_ALLOWED"]);
+      const guest = await outcome(rpc(db, null, "qaf_dataset_size", { p: {} }));
+      note(T(`khách chưa đăng nhập bị từ chối, ${db.name}`), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối");
+      await refused(T(`mã lần xuất lạ bị từ chối, ${db.name}`), as("thu.ql1")(db, "qaf_dataset_rows", { p_ids: [data.order[0].id], p_ticket: 1 }), ["EXPIRED"]);
+      await refused(T(`tên tệp lạ bị từ chối, ${db.name}`), as("thu.ql1")(db, "qaf_dataset_begin", { p: filter, p_name: "../la.xlsx", p_ticket: null }), ["REFUSED"]);
+    }
+    const none = await outcome(makeDataset({ form: FORM, q: `không có ${Date.now()}` }, sizes[0].environment, sizes[0].use, () => true, as("thu.ql1")));
+    note(T("phạm vi trống được báo rõ"), none.error?.code === "REFUSED", none.error?.message ?? "Vẫn tạo tệp");
+    const list = new RecordList({ form: FORM }), rows = await list.next(60), ids = rows.map((r) => r.id);
+    for (const [format, first] of [["xlsx", "PK"], ["pdf", "%PDF-"]]) {
+      const { name: called, blob: made, v } = await must(`Xuất danh sách: tạo tệp ${format} gộp hai Database`, makeList(ids, format, { form: FORM }));
+      note(`Xuất danh sách: tệp ${format} đúng loại, đúng thứ tự đang xem`, (await made.slice(0, first.length).text()) === first && v.rows.map((r) => r.id).join() === ids.join() && called.endsWith(format), `${called}, ${ids.length} phiếu, ${Math.round(made.size / 1024)} KB`);
+    }
+  }
+
   async function lock(people) {
     for (const [username, p] of Object.entries(people)) await call(DB01, "qaf_account_save", { p: { id: p.id, display_name: p.display_name, job_title: "Tài khoản thử FAKE", active: false, uat_only: false, groups: p.groups, factories: p.factories } }).catch((e) => note(`Khóa ${username}`, false, e.message));
     note("Khóa tài khoản được chuyển ngay sang DB02", await nudge());
@@ -459,6 +504,7 @@ export async function checkPage(main, me) {
       const codes = [];
       for (const db of DATABASES) codes.push(await flow(db, people));
       await combined(codes);
+      await dataset(people, codes);
     } catch (error) {
       if (!String(error.message).startsWith("Dừng ở")) note("Kiểm tra bị dừng", false, error.message);
     } finally {

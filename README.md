@@ -3,7 +3,7 @@
 Một trang Web, hai Database Supabase dùng chung (DB01, DB02). Địa chỉ: https://nutrinest-qaqc.github.io/qa-form/
 
 **Giai đoạn hiện tại: bản thử với dữ liệu giả, chưa vận hành chính thức.**
-Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, in PDF và xuất Excel một phiếu, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, thư viện trường, cấu trúc danh mục, biểu mẫu và nhập thử, đồng bộ hai Database.
+Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, in PDF và xuất Excel một phiếu, xuất danh sách phiếu, xuất dữ liệu tổng hợp của cả hai Database, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, thư viện trường, cấu trúc danh mục, biểu mẫu và nhập thử, đồng bộ hai Database.
 
 | Thư mục | Nội dung |
 |---|---|
@@ -48,3 +48,5 @@ Chỉ khóa **publishable** được ghi trong `docs/config.js`.
 
 - Trình duyệt tự tạo tệp từ nội dung Database trả về; không có bản nào được lưu trên máy chủ. Mỗi lần xuất ghi một dòng nhật ký.
 - PDF nhúng phông Noto Sans (`docs/fonts/`, giấy phép SIL Open Font License, xem `OFL-LICENSE.txt`), chỉ tải khi in PDF lần đầu.
+- **Danh sách phiếu** xuất theo đúng bộ lọc và thứ tự đang xem, tối đa 2.000 phiếu một tệp.
+- **Xuất dữ liệu tổng hợp** (`docs/dataset.js`): một tệp Excel, một trang tính, mỗi chỉ tiêu và mỗi mẫu một dòng, gộp phiếu của cả hai Database. Cần quyền `iqc.export_dataset`; xem các phiên bản cũ cần thêm `iqc.export_dataset_history`. Tệp chỉ được đưa ra khi số dòng ghi được bằng đúng số dòng hai Database đã đếm; một Database không trả lời thì không có tệp.

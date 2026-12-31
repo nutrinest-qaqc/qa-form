@@ -1,6 +1,6 @@
 // Một phiếu thành tệp Excel hoặc PDF. Database trả về nội dung và ghi nhật ký đã xuất; tệp được tạo tại máy người dùng, không lưu ở máy chủ nào.
-import { CONCLUSION, LEVEL, RESULT, day, rev, time } from "./ui.js";
-import { call, dbOf } from "./router.js";
+import { CONCLUSION, LEVEL, RESULT, STATUS, day, rev, time } from "./ui.js";
+import { call, dbOf, split } from "./router.js";
 import { Book } from "./xlsx.js";
 import { Pdf } from "./pdf.js";
 
@@ -101,12 +101,47 @@ export async function makeFile(id, format) {
   return { name: `${v.code}_${rev(v.rev)}.${format}`, blob: format === "pdf" ? await recordPdf(v, ready) : await recordXlsx(v), v };
 }
 
-export async function download(id, format) {
-  const { name, blob } = await makeFile(id, format);
+// Đưa tệp vừa tạo cho trình duyệt tải về.
+export function hand(name, blob) {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   return name;
+}
+
+export async function download(id, format) {
+  const { name, blob } = await makeFile(id, format);
+  return hand(name, blob);
+}
+
+// ------------------------------------------------------------------ danh sách phiếu đang lọc
+export const LIST_MOST = 2000;
+const LIST_HEAD = ["Mã phiếu", "Revision", "Ngày nhận", "Ngày kiểm tra", "Nhà máy", "Biểu mẫu", "Bao bì / nguyên liệu", "Nhà cung cấp", "Nhà sản xuất", "Lô", "Số lượng", "Kết luận", "Trạng thái", "Người lập", "Cập nhật"];
+
+export async function listXlsx({ use, form, rows }) {
+  const book = new Book(), s = book.sheet("Danh sách IQC", [22, 9, 12, 12, 18, 12, 26, 26, 26, 16, 18, 18, 14, 16, 20], "A4");
+  s.put(1, 1, LINE[use], { bold: true, color: "B3261E" });
+  s.put(2, 1, `Biểu mẫu: ${form}`);
+  s.table(3, LIST_HEAD, rows.map((r) => [r.code, rev(r.rev), { d: r.received }, r.inspected ? { d: r.inspected } : null, r.factory, r.form, r.object, r.supplier, r.manufacturer, r.lots, num(r.qty, r.unit ?? ""), CONCLUSION[r.final], STATUS[r.status], r.author, { z: r.updated }]));
+  return book.save();
+}
+
+export async function listPdf({ use, form, rows, at }, fonts) {
+  const pdf = new Pdf({ title: "Danh sách IQC", line: LINE[use], foot: `Danh sách IQC — xuất ${time(at)}`, fonts, wide: true });
+  pdf.text(`Danh sách phiếu kiểm tra IQC (${form})`, { face: "b", size: 13, leading: 16, after: 4 });
+  pdf.table([["Mã phiếu", "Ngày nhận", "Nhà máy", "Bao bì / nguyên liệu", "Nhà cung cấp", "Lô", "SL", "Kết luận", "Trạng thái", "Người lập"],
+    ...rows.map((r) => [`${r.code} ${rev(r.rev)}`, day(r.received), r.factory, r.object, r.supplier ?? "", r.lots, `${r.qty ?? ""} ${r.unit ?? ""}`.trim(), CONCLUSION[r.final] ?? "", STATUS[r.status], r.author])], [0.13, 0.07, 0.1, 0.14, 0.14, 0.09, 0.07, 0.1, 0.08, 0.08]);
+  return pdf.save();
+}
+
+// ids: các phiếu theo đúng thứ tự đang xem, lẫn của cả hai Database. Mỗi Database ghi một dòng nhật ký cho phần của mình.
+export async function makeList(ids, format, { form = "", filters = "" } = {}) {
+  const ready = format === "pdf" ? await loadFonts() : null;
+  const answers = await Promise.all(split(ids).map(([db, own]) => call(db, "qaf_records_export", { p_ids: own, p_format: format, p_filters: filters })));
+  const all = new Map(answers.flatMap((a) => a.rows.map((r) => [r.id, r]))), rows = ids.map((id) => all.get(id));
+  if (rows.some((r) => !r)) throw new Error("Danh sách vừa thay đổi. Hãy lọc lại rồi xuất.");
+  const { use, at, titles } = answers[0], v = { use, at, rows, form: form ? `${form} — ${titles[form] ?? ""}` : "tất cả biểu mẫu IQC" };
+  return { name: `IQC_danh_sach_${day(new Date(Date.now() + 7 * 3600000).toISOString()).split("/").reverse().join("")}.${format}`, blob: format === "pdf" ? await listPdf(v, ready) : await listXlsx(v), v };
 }

@@ -3,6 +3,7 @@ import { forgetChoices, openCode, recordsPage, workPage } from "./lists.js";
 import { historyPage, leaveRecord, openRecord, recordPage, restandardPage } from "./record.js";
 import { accountsPage, passwordPage, systemPage } from "./admin.js";
 import { checkPage } from "./check.js";
+import { leaveCatalog, linksPage, masterForm, masterList, masterPage } from "./catalog.js";
 import { $, button, fail, field, h, say } from "./ui.js";
 
 const main = $("main");
@@ -43,9 +44,9 @@ async function count() {
 function menu() {
   const item = (href, ...text) => h("a", { href }, ...text);
   $("top").replaceChildren(h("nav", {}, me.perms.includes("iqc.view_iqcrecord") ? [item("#/work", "Công việc của tôi ", badge), item("#/records", "Phiếu kiểm tra"), button("Mở theo mã", openCode, { class: "link" })] : null,
-    me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, item("#/system", "Hai Database")),
+    me.perms.includes("masterdata.view_masteritem") ? item("#/master", "Danh mục") : null, me.perms.includes("core.manage_accounts") ? item("#/accounts", "Tài khoản và quyền") : null, item("#/system", "Hai Database")),
   h("nav", {}, h("span", { title: me.roles.join(", ") }, me.name), item("#/password", "Đổi mật khẩu"), button("Đăng xuất", async () => {
-    if (!(await leaveRecord())) return;
+    if (!(await leaveRecord() && await leaveCatalog())) return;
     await signOut();
     history.replaceState(null, "", location.pathname);
     loginPage();
@@ -74,7 +75,7 @@ async function route() {
   if (current !== null) {
     going = true;
     try {
-      if (!(await leaveRecord())) {
+      if (!(await leaveRecord() && await leaveCatalog())) {
         history.replaceState(null, "", current); // người dùng ở lại phiếu
         return;
       }
@@ -92,6 +93,8 @@ async function route() {
     work: () => workPage(target, q),
     records: () => recordsPage(target, q, me),
     record: () => ({ history: () => historyPage(target, id), restandard: () => restandardPage(target, id) })[part]?.() ?? recordPage(main, id),
+    master: () => (!id ? masterList(target, q, me) : id === "new" ? masterForm(target, { type: part ?? "" }, q) : part === "edit" ? masterForm(target, { code: id }, q) : masterPage(target, id, me)),
+    links: () => linksPage(target, q, me),
     accounts: () => accountsPage(target, me),
     system: () => systemPage(target, me),
     password: () => passwordPage(target, false),

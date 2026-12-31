@@ -97,6 +97,48 @@ export async function checkPage(main, me) {
     await refused("DB02 không cho sửa tài khoản tại chỗ", call(DB02, "qaf_account_save", { p: { id: p.id, display_name: "x", groups: [], factories: {} } }), ["CORE_READ_ONLY"]);
   }
 
+  // Danh mục: thêm, sửa, liên kết ở DB01, có ngay ở DB02. Mục thử tên có chữ FAKE và được chuyển “Ngừng hẳn” ở cuối.
+  async function catalog(people) {
+    const T = (name) => `Danh mục: ${name}`;
+    const save = (p) => call(DB01, "qaf_master_save", { p });
+    const mark = Date.now();
+    const form = await must(T("mở màn hình thêm bao bì"), call(DB01, "qaf_master_form", { p: { type: "PKG" } }));
+    const group = form.groups[0]?.[0];
+    if (!group) { note(T("có nhóm bao bì để thử"), false, "Hãy chọn tệp dữ liệu giả rồi chạy lại."); return; }
+    const shape = await must(T("lấy cấu trúc của nhóm"), call(DB01, "qaf_master_form", { p: { type: "PKG", group } }));
+    const base = { type: "PKG", group, schema: shape.schema, status: "ACTIVE", values: Object.fromEntries(shape.fields.map((f) => [f.key, f.options?.[0]?.[0] ?? "1"])) };
+    const name = `Bao bì thử tự động FAKE ${mark}`;
+    const pair = await Promise.all([outcome(save({ ...base, name })), outcome(save({ ...base, name: name.toUpperCase() }))]);
+    const made = pair.find((r) => r.value)?.value;
+    note(T("hai người thêm cùng tên cùng lúc: chỉ một mục được tạo"), Boolean(made) && pair.filter((r) => r.error?.code === "FIELDS").length === 1, pair.map((r) => r.value?.code ?? JSON.stringify(r.error?.details ?? r.error?.message)).join("; "));
+    if (!made) return;
+    await refused(T("thiếu tên và sai ngày bị từ chối"), save({ ...base, name: " ", valid_from: "31/02/2026" }), ["FIELDS"]);
+    note(T("DB02 có ngay mục mới"), await nudge() && (await outcome(call(DB02, "qaf_master_item", { p_code: made.code }))).value?.name === (await call(DB01, "qaf_master_item", { p_code: made.code })).name, made.code);
+    await refused(T("DB02 không cho sửa tại chỗ"), call(DB02, "qaf_master_save", { p: { ...base, name: `${name} DB02` } }), ["CORE_READ_ONLY"]);
+    const inspector = people["thu.kt1"].token;
+    await refused(T("người kiểm tra không thêm được"), rpc(DB01, inspector, "qaf_master_save", { p: { ...base, name: `${name} KT` } }), ["NOT_ALLOWED"]);
+    note(T("người kiểm tra xem được"), Boolean((await outcome(rpc(DB01, inspector, "qaf_master_item", { p_code: made.code }))).value));
+    const guest = await outcome(rpc(DB01, null, "qaf_master_list", { p: {} }));
+    note(T("khách chưa đăng nhập bị từ chối"), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối");
+    const change = (row_version, more) => save({ ...base, type: undefined, code: made.code, name, row_version, ...more });
+    const two = await Promise.all([1, 2].map((n) => outcome(change(1, { note: `Bên ${n}` }))));
+    note(T("hai người sửa cùng lúc: một bên lưu, bên kia được báo"), two.filter((r) => r.value).length === 1 && two.filter((r) => r.error?.code === "CHANGED").length === 1, two.map((r) => r.value ? "đã lưu" : r.error.message).join("; "));
+    const { orgs } = await call(DB01, "qaf_master_item", { p_code: made.code });
+    const org = orgs.SUPPLIER[0]?.[0];
+    if (org) {
+      const link = await must(T("thêm liên kết nhà cung cấp"), call(DB01, "qaf_link_add", { p: { item: made.code, org, side: "SUPPLIER" } }));
+      await refused(T("không tạo liên kết trùng"), call(DB01, "qaf_link_add", { p: { item: made.code, org, side: "SUPPLIER" } }), ["REFUSED"]);
+      const ended = await must(T("kết thúc liên kết"), call(DB01, "qaf_link_end", { p_id: link.id }));
+      note(T("liên kết còn trong lịch sử, có ngày kết thúc"), ended.id === link.id && Boolean(ended.to));
+    } else note(T("có nhà cung cấp để thử liên kết"), false);
+    await must(T("ngừng hẳn mục thử"), change(2, { status: "RETIRED" }));
+    const last = await call(DB01, "qaf_master_item", { p_code: made.code });
+    note(T("lịch sử ghi đủ: tạo, sửa, ngừng"), last.history.length === 3 && last.history[0].changes.some(([, , b]) => b === "Ngừng hẳn"), `${last.history.length} dòng`);
+    const both = await nudge();
+    const copy = await outcome(call(DB02, "qaf_master_item", { p_code: made.code }));
+    note(T("hai Database giống nhau sau các thay đổi"), both && JSON.stringify(copy.value?.links) === JSON.stringify(last.links) && copy.value?.status === "RETIRED");
+  }
+
   async function flow(db, people) {
     const T = (name) => `${db.name}: ${name}`;
     const as = (who, fn, args) => rpc(db, people[who].token, fn, args);
@@ -192,7 +234,7 @@ export async function checkPage(main, me) {
   }
 
   const run = button("Chạy kiểm tra", async () => {
-    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 5 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, tạo 1 phiếu giả ở mỗi Database, rồi khóa 5 tài khoản đó.", "Các phiếu giả đã duyệt được giữ lại, không xóa."], choices: [["ok", "Đồng ý, chạy"]] });
+    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 5 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, tạo 1 bao bì giả trong danh mục và 1 phiếu giả ở mỗi Database, rồi khóa 5 tài khoản đó.", "Các phiếu giả đã duyệt được giữ lại, không xóa. Bao bì giả được chuyển sang Ngừng hẳn."], choices: [["ok", "Đồng ý, chạy"]] });
     if (!yes) return;
     results.length = 0;
     body.replaceChildren();
@@ -202,6 +244,7 @@ export async function checkPage(main, me) {
       await setUp();
       people = await team();
       await passwords(people);
+      await catalog(people);
       const codes = [];
       for (const db of DATABASES) codes.push(await flow(db, people));
       await combined(codes);

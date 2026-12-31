@@ -12,6 +12,8 @@ main > h2, main > div > h2 { margin-top: 24px; }
 p { margin: 6px 0; }
 a { color: var(--main); }
 small { display: block; color: var(--soft); font-size: .84rem; }
+small.bad { color: var(--bad); }
+small:empty { display: none; }
 .fake { margin: 0; padding: 3px 16px; background: #7a4a00; color: #fff; font-size: .8rem; text-align: center; }
 #top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--tint); }
 #top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
@@ -50,6 +52,7 @@ button:disabled { opacity: .5; cursor: wait; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fields, .filter { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; align-items: start; }
 .field { display: grid; gap: 3px; align-content: start; }
+.filter > .buttons { align-self: end; margin: 0; }
 .field > span:first-child { color: var(--soft); font-size: .88rem; }
 .check { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
 fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 8px 0; }
@@ -65,8 +68,8 @@ tr.warn { background: var(--warn); }
 .tab { padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; text-decoration: none; }
 .tab.on { background: var(--main); color: #fff; border-color: var(--main); }
 .st { padding: 1px 8px; border-radius: 10px; background: #e6ebf0; font-size: .85rem; white-space: nowrap; }
-.st-APPROVED { background: #d8eedf; }
-.st-RETURNED, .st-CANCELLED { background: #f8dcda; }
+.st-APPROVED, .st-ACTIVE { background: #d8eedf; }
+.st-RETURNED, .st-CANCELLED, .st-RETIRED { background: #f8dcda; }
 .st-SUBMITTED, .st-CHECKED { background: #dbe8f7; }
 .lots input, .lots select { min-width: 110px; }
 .cells { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

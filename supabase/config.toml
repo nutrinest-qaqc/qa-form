@@ -3,3 +3,8 @@ project_id = "qa-form"
 
 [db]
 major_version = 17
+
+# Ham tu kiem tra quyen bang Database (qaf_account_gate), khong dua vao cong ham.
+[functions.accounts]
+verify_jwt = false
+entrypoint = "./functions/accounts/index.ts"

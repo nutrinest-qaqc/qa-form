@@ -3,58 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://*.supabase.co; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>QA-FORM – Kiểm tra hai Database</title>
+<title>QA-FORM</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<h1>Kiểm tra hai Database</h1>
-<p>Trang thử kỹ thuật, chỉ dùng dữ liệu giả.</p>
-<p id="message" role="status"></p>
-
-<form id="login">
-  <label for="email">Email</label>
-  <input id="email" type="email" autocomplete="username" required>
-  <label for="password">Mật khẩu</label>
-  <input id="password" type="password" autocomplete="current-password" required>
-  <button>Đăng nhập</button>
-</form>
-
-<main id="main" hidden>
-  <p class="buttons">
-    <button id="run" type="button">Chạy kiểm tra</button>
-    <button id="reload" type="button" class="plain">Tải lại</button>
-    <button id="renew" type="button" class="plain">Thử gia hạn đăng nhập</button>
-  </p>
-
-  <details id="setup">
-    <summary>Lệnh cài đặt lần đầu</summary>
-    <p>Chép mỗi dòng vào SQL Editor của đúng Database rồi bấm Run.</p>
-    <p>DB01</p><pre id="setup-DB01"></pre>
-    <p>DB02</p><pre id="setup-DB02"></pre>
-  </details>
-
-  <h2>Tình trạng</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Database</th><th>Kết nối</th><th>Dung lượng</th><th>Số phiếu</th></tr></thead>
-    <tbody id="health"></tbody>
-  </table></div>
-
-  <h2>Kết quả kiểm tra</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Nội dung</th><th>Kết quả</th><th>Chi tiết</th></tr></thead>
-    <tbody id="checks"></tbody>
-  </table></div>
-
-  <h2>Phiếu thử từ hai Database</h2>
-  <p id="partial" class="bad" hidden></p>
-  <p id="total"></p>
-  <div class="scroll"><table>
-    <thead><tr><th>Mã</th><th>Database</th><th>Thời gian</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table></div>
-</main>
+<p class="fake">DỮ LIỆU GIẢ – BẢN THỬ, CHƯA VẬN HÀNH CHÍNH THỨC</p>
+<header id="top" hidden></header>
+<div id="message" role="status" aria-live="polite"></div>
+<main id="main"><p>Đang mở…</p></main>
+<noscript>Trang này cần bật JavaScript.</noscript>
 </body>
 </html>

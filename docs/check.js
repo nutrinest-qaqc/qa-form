@@ -1,0 +1,222 @@
+// Kiểm tra tự động trên hai Database thật, chỉ với dữ liệu giả. Chỉ người quản lý tài khoản chạy được, và chỉ khi Database còn ở giai đoạn thử.
+// Tạo năm tài khoản thử với mật khẩu ngẫu nhiên không hiện ra và không lưu; chạy xong thì khóa cả năm.
+import { DATABASES } from "./config.js";
+import { loadFake, randomPassword } from "./admin.js";
+import { ApiError, askToken, call, DB01, DB02, findRecord, healthAll, myWork, nudge, order, RecordList, rpc, send, setPassword } from "./router.js";
+import { ask, fill, button, h, table } from "./ui.js";
+
+const TEAM = {
+  "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
+  "thu.pd1": ["Người phê duyệt thử", ["QAF_APPROVER"], ["APPROVE"]], "thu.ql1": ["Người mở lại thử", ["QAF_QA_MANAGER"], ["REOPEN"]],
+};
+const OBJECT = "MAT-900001";
+const FORM = "QC-BM-05";
+
+export async function checkPage(main, me) {
+  const body = h("tbody");
+  const summary = h("p", { class: "count" });
+  const report = h("pre", { hidden: true });
+  const file = h("input", { type: "file", accept: "application/json" });
+  const results = [];
+  const note = (name, good, detail = "") => {
+    results.push([good, name, detail]);
+    body.append(h("tr", {}, h("td", {}, name), h("td", { class: good ? "good" : "bad" }, good ? "ĐẠT" : "KHÔNG ĐẠT"), h("td", {}, detail)));
+    summary.textContent = `${results.filter(([g]) => g).length}/${results.length} mục đạt`;
+    if (!good && results.filter(([g]) => !g).length > 25) throw new Error("Quá nhiều mục không đạt, dừng lại.");
+  };
+  const outcome = (promise) => promise.then((value) => ({ value }), (error) => { if (error instanceof ApiError) return { error }; throw error; });
+  const refused = async (name, promise, codes) => {
+    const { error } = await outcome(promise);
+    note(name, Boolean(error && codes.includes(error.code)), error ? error.message : "Không bị từ chối");
+  };
+  const must = async (name, promise) => {
+    const { value, error } = await outcome(promise);
+    note(name, !error, error?.message ?? "");
+    if (error) throw new Error(`Dừng ở “${name}”: ${error.message}`);
+    return value;
+  };
+
+  async function setUp() {
+    let states = await healthAll();
+    for (const { db, health, error } of states) note(`Đăng nhập thật, ${db.name} nhận ra người dùng`, Boolean(health), error?.message ?? `dung lượng ${health.used_mb} MB`);
+    if (states.some((s) => !s.health)) throw new Error("Chưa đọc được đủ hai Database.");
+    if (states.some((s) => s.health.stage !== "TEST")) throw new Error("Database không còn ở giai đoạn thử nên không chạy kiểm tra.");
+    if (!states[1].health.core_paired) await must("Ghép đôi DB02 với DB01 và chép danh mục lần đầu", call(DB02, "qaf_sync_start", { p_peer_key: DATABASES[0].key }));
+    if (file.files[0]) {
+      const start = performance.now();
+      await must("Nạp dữ liệu giả vào DB01 (có tiêu chuẩn QC-BM-05)", loadFake(file.files[0]));
+      note("Thời gian nạp và chuyển sang DB02", true, `${((performance.now() - start) / 1000).toFixed(1)} giây`);
+    }
+    const state = await must("DB02 lấy danh mục từ DB01 qua mạng", call(DB02, "qaf_sync_now", {}));
+    note("Sau khi đồng bộ không có lỗi", state.ready && !state.error, state.error ?? `phiên bản ${state.no}`);
+    const cmp = await must("So sánh toàn bộ danh mục hai bên", call(DB02, "qaf_sync_now", { p_mode: "COMPARE" }));
+    note("Hai bên giống nhau từng bảng", cmp.ready && !cmp.error, cmp.error ?? "");
+    states = await healthAll();
+    note("Cả hai Database sẵn sàng nhận phiếu mới", order(states).length === 2, states.map((s) => `${s.db.name}: bản ${s.health?.core_no}`).join(", "));
+  }
+
+  async function team() {
+    const { accounts, factories } = await call(DB01, "qaf_accounts");
+    const factory = factories.find((f) => f.status === "ACTIVE");
+    if (!factory) throw new Error("Chưa có nhà máy trong danh mục. Hãy chọn tệp dữ liệu giả rồi chạy lại.");
+    const people = {};
+    for (const [username, [display_name, groups, duties]] of Object.entries(TEAM)) {
+      const old = accounts.find((a) => a.username === username);
+      const saved = await must(`Tạo và phân quyền ${username}`, call(DB01, "qaf_account_save", { p: { ...(old ? { id: old.id } : { username }), display_name, job_title: "Tài khoản thử FAKE", active: true, uat_only: false, groups, factories: Object.fromEntries(duties.map((d) => [d, [factory.code]])) } }));
+      people[username] = { id: saved.id, password: randomPassword(), display_name, groups, factories: saved.factories };
+      await must(`Đặt mật khẩu tạm cho ${username}`, setPassword(username, people[username].password));
+      const answer = await must(`${username} đăng nhập được`, askToken(username, people[username].password));
+      people[username].token = answer.access_token;
+      if (username === "thu.kt1") note("Mật khẩu tạm buộc đổi ở lần đăng nhập đầu", answer.user?.user_metadata?.must_change === true);
+    }
+    note("Tài khoản vừa tạo có ngay ở DB02", await nudge());
+    return people;
+  }
+
+  async function passwords(people) {
+    const p = people["thu.kt1"];
+    const next = randomPassword();
+    const change = (current_password, password, token) => send(`${DB01.url}/auth/v1/user`, { method: "PUT", headers: { apikey: DB01.key, Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ password, current_password, data: { must_change: false } }) });
+    await must("Người dùng tự đổi mật khẩu", change(p.password, next, p.token));
+    const old = await outcome(askToken("thu.kt1", p.password));
+    note("Mật khẩu cũ hết tác dụng", old.error?.status === 400, old.error?.message ?? "Vẫn vào được");
+    const again = await must("Mật khẩu mới đăng nhập được", askToken("thu.kt1", next));
+    note("Không còn bị buộc đổi mật khẩu", !again.user?.user_metadata?.must_change);
+    p.password = next;
+    p.token = again.access_token;
+    const byOther = await outcome(send(`${DB01.url}/functions/v1/accounts`, { method: "POST", headers: { apikey: DB01.key, Authorization: `Bearer ${p.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ username: "thu.kt2", password: randomPassword() }) }, 30000));
+    note("Người kiểm tra không đặt được mật khẩu của người khác", byOther.error?.status === 403 || byOther.error?.code === "NOT_ALLOWED", byOther.error?.message ?? "Không bị từ chối");
+    for (const db of DATABASES) {
+      await refused(`${db.name}: người kiểm tra không xem được danh sách tài khoản`, rpc(db, p.token, "qaf_accounts"), ["NOT_ALLOWED"]);
+      const guest = await outcome(rpc(db, null, "qaf_records", { p: {} }));
+      note(`${db.name}: khách chưa đăng nhập bị từ chối`, [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối");
+    }
+    await refused("DB02 không cho sửa tài khoản tại chỗ", call(DB02, "qaf_account_save", { p: { id: p.id, display_name: "x", groups: [], factories: {} } }), ["CORE_READ_ONLY"]);
+  }
+
+  async function flow(db, people) {
+    const T = (name) => `${db.name}: ${name}`;
+    const as = (who, fn, args) => rpc(db, people[who].token, fn, args);
+    const choices = await must(T("đọc danh mục để lập phiếu"), as("thu.kt1", "qaf_choices"));
+    const find = (type, code) => choices.items.find((i) => i.type === type && (!code || i.code === code));
+    const object = find("MAT", OBJECT);
+    if (!object || !choices.forms.some((f) => f.code === FORM)) throw new Error(`Chưa có biểu mẫu ${FORM} hoặc đối tượng ${OBJECT}. Hãy chọn tệp dữ liệu giả rồi chạy lại.`);
+    const p = { form: FORM, factory: String(choices.entry_factories[0]), package: String(object.id), request: crypto.randomUUID() };
+    const [made, twice] = await Promise.all([must(T("tạo phiếu QC-BM-05"), as("thu.kt1", "qaf_record_create", { p })), as("thu.kt1", "qaf_record_create", { p })]);
+    note(T("gửi hai lần cùng lúc chỉ tạo một phiếu"), made.id === twice.id, made.record);
+    note(T("mã phiếu đúng dải"), (Number(made.record.match(/-(\d{6})(?=\D|$)/)[1]) >= 500001) === (db === DB02), made.record);
+    const page = (id, who = "thu.kt1") => as(who, "qaf_record", { p_id: id });
+    const save = (who, id, version, more, save_id = crypto.randomUUID()) => as(who, "qaf_record_save", { p_id: id, p: { row_version: version, save_id, session: who, ...more } });
+    // Hai người (hoặc hai cửa sổ) gửi cùng một lúc từ cùng một bản: đúng một bên được ghi.
+    const race = async (name, id, who) => {
+      let good = 0;
+      for (let n = 1; n <= 5; n += 1) {
+        const { row_version } = await page(id);
+        const both = await Promise.all(who.map((w, i) => outcome(save(w, id, row_version, { fields: { note: `Lần ${n}, bên ${i + 1}` } }))));
+        const after = await page(id);
+        const won = both.findIndex((r) => r.value);
+        if (both.filter((r) => r.value).length === 1 && both.filter((r) => r.error?.code === "STALE").length === 1 && after.note === `Lần ${n}, bên ${won + 1}` && after.row_version === row_version + 1) good += 1;
+      }
+      note(T(name), good === 5, `${good}/5 lượt: một bên lưu, bên kia được báo và không ghi đè`);
+    };
+    const finish = async (id, who = "thu.kt1") => {
+      let v = await page(id);
+      const samples = Object.fromEntries(v.samples.map((i) => [i.id, Object.fromEntries(i.cells.map(([no]) => [no, i.type === "NUMERIC" ? middle(i.limits) : "PASS"]))]));
+      const answer = await must(T("nhập đủ mẫu và điều kiện"), save(who, id, v.row_version, { samples, conds: Object.fromEntries(v.conditions.map((c) => [c.code, "PASS"])) }));
+      note(T("Database đánh giá Đạt"), answer.conclusion.overall === "PASS", `${answer.conclusion.overall_name}; ${v.std?.label}`);
+      const last = await must(T("chọn kết luận"), save(who, id, answer.row_version, { conclusion: { final: "ACCEPT", basis: answer.conclusion.now } }));
+      const go = async (person, name, stepName) => { v = await page(id, person); return must(T(name), as(person, "qaf_record_step", { p_id: id, p_step: stepName, p: { seen: String(v.row_version) } })); };
+      v = last;
+      await go(who, "nộp phiếu", "SUBMIT");
+      await refused(T("người nộp không tự giám sát được"), as(who, "qaf_record_step", { p_id: id, p_step: "CHECK", p: { seen: String((await page(id)).row_version) } }), ["NOT_ALLOWED"]);
+      await go("thu.gs1", "giám sát", "CHECK");
+      await go("thu.pd1", "phê duyệt", "APPROVE");
+    };
+    const id = made.id;
+    const first = await page(id);
+    const supplier = first.groups.flatMap((g) => g.cells ?? []).find((c) => c.key === "supplier_org")?.options?.[0]?.[0];
+    const unit = first.lots?.uoms?.find(([, name]) => /bao/i.test(name))?.[0] ?? first.lots?.uoms?.[0]?.[0];
+    const save_id = crypto.randomUUID();
+    const head = { fields: { supplier_org: supplier, received_date: "2026-12-20", inspection_date: "2026-12-20" }, lots: { rows: [{ n: 1, pd: "2026-12-01", ml: `THU ${Date.now()}`, qty: "120", uom: unit, exp: "" }], del: [] } };
+    const one = await must(T("lưu thông tin và lô"), save("thu.kt1", id, first.row_version, head, save_id));
+    const same = await must(T("gửi lại lần lưu đã nhận"), save("thu.kt1", id, first.row_version, head, save_id));
+    note(T("gửi lại không ghi thêm"), same.row_version === one.row_version, `bản ${same.row_version}`);
+    await race("một người mở hai cửa sổ, lưu cùng lúc", id, ["thu.kt1", "thu.kt1"]);
+    await refused(T("người khác không sửa phiếu nháp của mình"), save("thu.kt2", id, (await page(id)).row_version, { fields: { note: "x" } }), ["NOT_ALLOWED"]);
+    await finish(id);
+    const frozen = await page(id);
+    await refused(T("phiếu đã duyệt không sửa được"), save("thu.kt1", id, frozen.row_version, { fields: { note: "x" } }), ["STALE", "NOT_ALLOWED"]);
+    await refused(T("phiếu đã duyệt không đổi tiêu chuẩn được"), as("thu.ql1", "qaf_restandard_preview", { p_id: id }), ["REFUSED", "STALE", "NOT_ALLOWED"]);
+    const again = await must(T("mở lại, tạo Revision 2"), as("thu.ql1", "qaf_record_step", { p_id: id, p_step: "REOPEN", p: { reason: "Thử mở lại: ghi sai ngày kiểm tra" } }));
+    let v = await page(again.id);
+    note(T("Revision mới giữ tiêu chuẩn cũ"), v.rev === 2 && v.std.label === frozen.std.label, v.std.label);
+    await race("hai người lưu cùng một phiếu cùng lúc", again.id, ["thu.kt1", "thu.kt2"]);
+    v = await page(again.id);
+    await must(T("sửa ngày kiểm tra sang ngày của tiêu chuẩn mới"), save("thu.kt2", again.id, v.row_version, { fields: { inspection_date: "2026-12-22" } }));
+    await refused(T("người kiểm tra không đổi tiêu chuẩn được"), as("thu.kt1", "qaf_restandard_preview", { p_id: again.id }), ["NOT_ALLOWED"]);
+    const preview = await must(T("xem trước đổi tiêu chuẩn"), as("thu.ql1", "qaf_restandard_preview", { p_id: again.id }));
+    await refused(T("đổi tiêu chuẩn phải có lý do"), as("thu.ql1", "qaf_restandard", { p_id: again.id, p_reason: "", p_mark: preview.mark }), ["REFUSED"]);
+    await must(T("đổi tiêu chuẩn có lý do"), as("thu.ql1", "qaf_restandard", { p_id: again.id, p_reason: "Ngày kiểm tra thuộc tiêu chuẩn mới", p_mark: preview.mark }));
+    v = await page(again.id);
+    note(T("Revision 2 theo tiêu chuẩn mới"), v.std.label !== frozen.std.label, `${preview.old} → ${v.std.label}`);
+    const log = await must(T("đọc lịch sử"), as("thu.ql1", "qaf_record_history", { p_id: again.id }));
+    note(T("nhật ký ghi lý do đổi tiêu chuẩn"), log.audit.some((a) => a.action === "STANDARD_CHANGE" && a.after?.reason));
+    await finish(again.id);
+    v = await page(id);
+    note(T("bản duyệt trước giữ nguyên tiêu chuẩn và số liệu"), v.status === "SUPERSEDED" && v.std.label === frozen.std.label && JSON.stringify([v.samples, v.lots, v.decision]) === JSON.stringify([frozen.samples, frozen.lots, frozen.decision]), v.std.label);
+    return made.record.replace(/ .*$/, "");
+  }
+
+  async function combined(codes) {
+    const list = new RecordList({ form: FORM });
+    const rows = [];
+    while (list.more && rows.length < 2000) { const part = await list.next(50); if (!part.length) break; rows.push(...part); }
+    note("Danh sách gộp hai Database: đủ, không trùng", rows.length === list.total && new Set(rows.map((r) => r.id)).size === rows.length && codes.every((c) => rows.some((r) => r.code === c || r.record.startsWith(c))), `${rows.length}/${list.total} phiếu`);
+    const work = await myWork({});
+    note("Công việc của tôi đọc được cả hai Database", !work.missing.length, work.missing.join(", "));
+    for (const code of codes) note(`Mở theo mã ${code}`, Boolean(await findRecord(code)));
+    note("Phiên đang dùng của người quản trị không bị ảnh hưởng", (await call(DB01, "qaf_me")).id === me.id);
+  }
+
+  async function lock(people) {
+    for (const [username, p] of Object.entries(people)) await call(DB01, "qaf_account_save", { p: { id: p.id, display_name: p.display_name, job_title: "Tài khoản thử FAKE", active: false, uat_only: false, groups: p.groups, factories: p.factories } }).catch((e) => note(`Khóa ${username}`, false, e.message));
+    note("Khóa tài khoản được chuyển ngay sang DB02", await nudge());
+    const token = people["thu.kt1"]?.token;
+    if (token) for (const db of DATABASES) {
+      const r = await outcome(rpc(db, token, "qaf_me"));
+      note(`${db.name}: tài khoản bị khóa mất quyền ngay dù còn phiên đăng nhập`, r.error?.code === "NOT_SIGNED_IN", r.error?.message ?? "Vẫn vào được");
+    }
+  }
+
+  const run = button("Chạy kiểm tra", async () => {
+    const yes = await ask({ title: "Chạy kiểm tra trên hai Database thật?", messages: ["Trang sẽ tạo (hoặc dùng lại) 5 tài khoản thử tên thu.kt1, thu.kt2, thu.gs1, thu.pd1, thu.ql1, tạo 1 phiếu giả ở mỗi Database, rồi khóa 5 tài khoản đó.", "Các phiếu giả đã duyệt được giữ lại, không xóa."], choices: [["ok", "Đồng ý, chạy"]] });
+    if (!yes) return;
+    results.length = 0;
+    body.replaceChildren();
+    report.hidden = true;
+    let people = {};
+    try {
+      await setUp();
+      people = await team();
+      await passwords(people);
+      const codes = [];
+      for (const db of DATABASES) codes.push(await flow(db, people));
+      await combined(codes);
+    } catch (error) {
+      if (!String(error.message).startsWith("Dừng ở")) note("Kiểm tra bị dừng", false, error.message);
+    } finally {
+      if (Object.keys(people).length) await lock(people);
+      report.textContent = [`QA-FORM kiểm tra ONLINE ${new Date().toISOString()}`, summary.textContent, ...results.map(([g, n, d]) => `${g ? "ĐẠT" : "KHÔNG ĐẠT"} | ${n}${d ? ` | ${d}` : ""}`)].join("\n");
+      report.hidden = false;
+    }
+  });
+  fill(main, h("h1", {}, "Kiểm tra tự động trên hai Database"), h("p", {}, "Chỉ dùng dữ liệu giả. Lần đầu, hãy chọn tệp dữ liệu giả (fake_seed.json); các lần sau không cần."), h("p", { class: "buttons" }, file, run), summary, table(["Nội dung", "Kết quả", "Chi tiết"], []), report);
+  main.querySelector("tbody").replaceWith(body);
+}
+
+function middle(l) {
+  if (!l) return "1";
+  if (l.exact !== null) return l.exact;
+  if (l.lo !== null && l.hi !== null) return String(Math.round(((Number(l.lo) + Number(l.hi)) / 2) * 1000) / 1000);
+  return l.lo !== null ? String(Number(l.lo) + 1) : String(Math.max(0, Number(l.hi) / 2));
+}

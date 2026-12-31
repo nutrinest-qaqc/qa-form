@@ -2,12 +2,14 @@
 
 Một trang Web, hai Database Supabase dùng chung (DB01, DB02).
 
-**Giai đoạn hiện tại: D2, viết Database.** Trang Web mới chỉ có phần kiểm tra của D1.
+**Giai đoạn hiện tại: bản thử với dữ liệu giả, chưa vận hành chính thức.**
+Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, đồng bộ danh mục.
 
 | Thư mục | Nội dung |
 |---|---|
 | `docs/` | Trang Web, chạy bằng GitHub Pages |
 | `supabase/migrations/` | Cấu trúc Database, dùng chung cho cả hai project |
+| `supabase/functions/accounts/` | Đặt mật khẩu tạm; quyền do Database kiểm tra |
 
 ## Database
 
@@ -21,11 +23,17 @@ Một trang Web, hai Database Supabase dùng chung (DB01, DB02).
 Kho này công khai. Không đưa vào: mật khẩu, secret key, `service_role`, dữ liệu thật, Master Data, tên nhà cung cấp, hồ sơ nội bộ.
 Chỉ khóa **publishable** được ghi trong `docs/config.js`.
 
-## Cài đặt D1
+## Đồng bộ danh mục
 
-1. Hai project Supabase ở **hai tổ chức riêng**: `QA_WEB_1` là DB01, `QA_WEB_2` là DB02. Bản thử ở Tokyo; bản chính thức tạo lại ở Singapore.
+- Danh mục, tiêu chuẩn, biểu mẫu, tài khoản và quyền chỉ sửa ở DB01. Mỗi lần sửa thành một gói có số thứ tự.
+- DB02 tự hỏi DB01 mỗi 5 phút, và ngay sau khi quản trị lưu tài khoản. Gói phải liền số, đúng mã kiểm tra; mỗi ngày so sánh toàn bộ một lần.
+- Gói sai hoặc thiếu thì DB02 ngừng nhận phiếu mới, phiếu cũ vẫn dùng được. Quản trị bấm **Gửi lại** hoặc **Chép lại toàn bộ** ở trang **Hai Database**.
+- Khóa ghép đôi do DB02 tự sinh khi quản trị bấm **Ghép đôi**; DB01 chỉ giữ mã băm.
+
+## Cài đặt hai project mới
+
+1. Hai project Supabase: `QA_WEB_1` là DB01, `QA_WEB_2` là DB02.
 2. Mỗi project: Project Settings → Integrations → GitHub → chọn kho này, Working directory `.`, nhánh `main`, bật **Deploy to production**.
-3. DB01: tạo một người dùng thử trong Authentication → Users.
-4. DB02: Authentication → Sign In / Providers → Third-Party Auth → Custom OIDC, Issuer URL `https://<mã DB01>.supabase.co/auth/v1`.
-5. Ghi địa chỉ và khóa publishable vào `docs/config.js`.
-6. Mở trang, đăng nhập, chạy hai lệnh cài đặt trang hiển thị, rồi bấm **Chạy kiểm tra**.
+3. DB02: Authentication → Sign In / Providers → Third-Party Auth → Custom OIDC, Issuer URL `https://<mã DB01>.supabase.co/auth/v1`.
+4. Ghi địa chỉ và khóa publishable vào `docs/config.js`; ghi địa chỉ trang Web vào `ORIGINS` của hàm `accounts`.
+5. Chạy `qaf.setup` ở hai project, tạo người quản trị đầu tiên tại DB01, đăng nhập, mở **Hai Database** và bấm **Ghép đôi**.

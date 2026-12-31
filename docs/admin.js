@@ -75,6 +75,7 @@ export async function accountsPage(main, me) {
         } catch (e) { error.textContent = e.message; return; }
         dialog.close();
         const both = await nudge();
+        if (a?.id === me.id) { location.reload(); return; }
         say(both ? "Đã lưu, có hiệu lực trên cả hai Database." : "Đã lưu tại DB01. DB02 chưa nhận được, sẽ tự lấy trong vài phút.", !both);
         await accountsPage(main, me);
       }), h("button", { type: "button", class: "plain", onclick: () => dialog.close() }, "Đóng")));
@@ -82,7 +83,20 @@ export async function accountsPage(main, me) {
     dialog.showModal();
   };
 
-  fill(main, h("header", { class: "head" }, h("h1", {}, "Tài khoản và quyền"), button("Thêm tài khoản", () => edit(null))),
+  // Quản trị hệ thống tự cấp đủ mọi vai trò và mọi nhà máy đang dùng. Database chỉ nhận khi người bấm là quản trị.
+  const mine = data.accounts.find((a) => a.id === me.id);
+  const factories = data.factories.filter((f) => f.status === "ACTIVE").map((f) => f.code);
+  const lacking = mine?.groups.includes("QAF_ADMIN") ? data.groups.filter((g) => !mine.groups.includes(g.name)) : [];
+  const short = mine?.groups.includes("QAF_ADMIN") && (lacking.length || Object.keys(DUTY).some((d) => factories.some((f) => !mine.factories[d]?.includes(f))));
+  const grantAll = async () => {
+    const answer = await ask({ title: `Cấp mọi quyền cho ${mine.username}?`, messages: [`Thêm ${lacking.length} vai trò còn thiếu, gồm nhập phiếu, giám sát, phê duyệt, soạn và phát hành danh mục, tiêu chuẩn, biểu mẫu, xuất dữ liệu và xóa dữ liệu, tại mọi nhà máy đang dùng.`,
+      "Quy tắc ba người khác nhau vẫn giữ: bạn không tự giám sát hoặc phê duyệt phiếu do chính bạn lập."], choices: [["ok", "Cấp mọi quyền"]] });
+    if (!answer) return;
+    await call(DB01, "qaf_account_save", { p: { id: mine.id, display_name: mine.display_name, job_title: mine.job_title, active: true, uat_only: mine.uat_only, groups: data.groups.map((g) => g.name), factories: Object.fromEntries(Object.keys(DUTY).map((d) => [d, [...new Set([...factories, ...(mine.factories[d] ?? [])])]])) } });
+    await nudge();
+    location.reload(); // quyền đọc một lần lúc mở trang
+  };
+  fill(main, h("header", { class: "head" }, h("h1", {}, "Tài khoản và quyền"), h("div", { class: "buttons" }, short ? button("Cấp mọi quyền cho tôi", grantAll, { class: "plain" }) : null, button("Thêm tài khoản", () => edit(null)))),
     table(["Tên đăng nhập", "Họ tên", "Vai trò", "Nhà máy được giao", "Tình trạng", ""], data.accounts.map((a) => h("tr", { class: a.active ? "" : "old" }, h("td", {}, a.username), h("td", {}, a.display_name, a.job_title ? h("small", {}, a.job_title) : null), h("td", {}, a.groups.map((g) => h("small", {}, groupName[g] ?? g))),
       h("td", {}, Object.entries(a.factories).map(([d, codes]) => h("small", {}, `${DUTY[d] ?? d}: ${codes.map((c) => facName[c] ?? c).join(", ")}`))), h("td", {}, a.active ? (a.can_sign_in ? "Đang dùng" : "Chưa có mật khẩu") : "Đã khóa", a.uat_only ? h("small", {}, "Chỉ UAT") : null),
       h("td", {}, h("div", { class: "buttons" }, button("Sửa", () => edit(a), { class: "plain small" }), a.id !== me.id ? button("Đặt mật khẩu", () => temporary(a.username), { class: "plain small" }) : null))))));

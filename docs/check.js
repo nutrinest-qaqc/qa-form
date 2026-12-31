@@ -7,6 +7,7 @@ import { ask, fill, button, h, table, time } from "./ui.js";
 import { loadFonts, makeList, recordPdf, recordXlsx } from "./export.js";
 import { fileName, makeDataset } from "./dataset.js";
 import { COLUMNS } from "./columns.js";
+import { merge } from "./dashboard.js";
 
 const TEAM = {
   "thu.kt1": ["Người kiểm tra thử 1", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.kt2": ["Người kiểm tra thử 2", ["QAF_INSPECTOR"], ["ENTRY"]], "thu.gs1": ["Người giám sát thử", ["QAF_SUPERVISOR"], ["CHECK"]],
@@ -477,6 +478,72 @@ export async function checkPage(main, me) {
     }
   }
 
+  const ask2 = (name, args) => Promise.all(DATABASES.map((db) => call(db, name, args)));
+  const count = async (p) => (await ask2("qaf_records", { p: { ...p, limit: 1 } })).reduce((n, a) => n + a.total, 0);
+
+  // Dashboard: mỗi con số phải bằng số phiếu của danh sách mở ra từ con số đó.
+  async function dashboard() {
+    const T = (name) => `Dashboard: ${name}`;
+    for (const db of DATABASES) {
+      const guest = await outcome(rpc(db, null, "qaf_dashboard", { p: {} }));
+      note(T(`${db.name} từ chối khách`), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối");
+    }
+    const v = merge(await must(T("đọc được cả hai Database"), ask2("qaf_dashboard", { p: {} })));
+    const wrong = [];
+    const same = async (label, n, p) => { const real = await count(p); if (real !== n) wrong.push(`${label}: ${n} khác ${real}`); };
+    for (const [status, n] of Object.entries(v.status)) await same(status, n, { status });
+    note(T("số theo trạng thái bằng danh sách phiếu"), !wrong.length, wrong.join("; ") || `${v.all.n} phiếu, ${Object.keys(v.status).length} trạng thái`);
+    for (const k of ["ACCEPT", "CONDITIONAL", "PARTIAL", "REJECT"]) await same(k, v.all[k], { status: "APPROVED", conclusion: k });
+    for (const [key, row] of [["object", v.object[0]], ["supplier", v.supplier.find((r) => r.id)], ["factory", v.factory[0]]]) if (row) await same(row.code, row.done, { [key]: row.id, status: "APPROVED" });
+    note(T("kết quả, nguyên liệu, nhà cung cấp, nhà máy bằng danh sách phiếu"), !wrong.length, wrong.join("; "));
+    const add = (rows) => rows.reduce((n, r) => n + r.n, 0);
+    note(T("cộng theo tháng, theo đối tượng, theo nhà máy đều bằng tổng"), [v.month, v.object, v.factory, v.supplier].every((rows) => add(rows) === v.all.n), `${add(v.month)}, ${add(v.object)}, ${add(v.factory)}, ${add(v.supplier)}`);
+    await refused(T("ngày sai bị từ chối"), call(DB02, "qaf_dashboard", { p: { from: "31/02/2026" } }), ["REFUSED"]);
+  }
+
+  // Thùng rác: ai cũng bị từ chối trừ quản trị đã được cấp quyền; xóa rồi khôi phục phiếu và biểu mẫu thử.
+  async function bin(people, codes) {
+    const T = (name) => `Thùng rác: ${name}`;
+    const first = await findRecord(codes[0]);
+    for (const db of DATABASES) {
+      for (const who of ["thu.pd1", "thu.ql1", "thu.tc1"]) await refused(T(`${db.name} từ chối ${who}`), rpc(db, people[who].token, "qaf_delete", { p: { kind: "record", ref: String(first), reason: "THỬ" } }), ["NOT_ALLOWED"]);
+      const guest = await outcome(rpc(db, null, "qaf_trash", { p: {} }));
+      note(T(`${db.name} từ chối khách`), [401, 403].includes(guest.error?.status), guest.error?.message ?? "Không bị từ chối");
+    }
+    if (!me.perms.includes("core.delete_data")) {
+      note(T("tài khoản chưa có quyền xóa thì bị từ chối"), (await outcome(call(DB01, "qaf_trash", { p: {} }))).error?.code === "NOT_ALLOWED", "Chưa thử xóa thật: hãy bấm “Cấp mọi quyền cho tôi” ở trang Tài khoản và quyền rồi chạy lại.");
+      return;
+    }
+    for (const [i, code] of codes.entries()) {
+      const db = DATABASES[i];
+      const p = { kind: "record", ref: String(await findRecord(code)) };
+      const before = await count({ all: true });
+      await must(T(`xóa phiếu ${code} ở ${db.name}`), call(db, "qaf_delete", { p: { ...p, reason: "THỬ xóa FAKE" } }));
+      try {
+        const total = merge(await ask2("qaf_dashboard", { p: {} })).status;
+        note(T(`phiếu ${code} biến khỏi danh sách, tìm kiếm và Dashboard`), (await count({ all: true })) < before && !(await findRecord(code)) && Object.entries(total).every(([, n]) => n >= 0));
+        await refused(T(`không mở được phiếu ${code} đã xóa`), call(db, "qaf_record", { p_id: Number(p.ref) }), ["DELETED", "NOT_FOUND"]);
+      } finally {
+        await must(T(`khôi phục phiếu ${code}`), call(db, "qaf_restore", { p }));
+      }
+      note(T(`phiếu ${code} trở lại như cũ`), (await count({ all: true })) === before && Boolean(await findRecord(code)));
+    }
+    const p = { kind: "form", ref: FORM };
+    const forms = async () => (await ask2("qaf_choices", {})).map((c) => c.forms.some((f) => (f.code ?? f[0] ?? f) === FORM));
+    note(T("biểu mẫu thử đang chọn được ở cả hai Database"), (await forms()).every(Boolean));
+    await must(T(`xóa biểu mẫu ${FORM} ở DB01`), call(DB01, "qaf_delete", { p: { ...p, reason: "THỬ xóa FAKE" } }));
+    try {
+      note(T("dấu xóa sang DB02 ngay"), await nudge());
+      note(T("biểu mẫu đã xóa không còn chọn được ở cả hai Database"), !(await forms()).some(Boolean));
+      note(T("trang Thùng rác liệt kê biểu mẫu"), (await call(DB01, "qaf_trash", { p: { limit: 500 } })).rows.some((r) => r.kind === "form" && r.ref === FORM));
+      note(T("phiếu đã lập vẫn đọc được"), Boolean((await outcome(call(DB02, "qaf_record", { p_id: Number(await findRecord(codes[1])) }))).value));
+    } finally {
+      await must(T(`khôi phục biểu mẫu ${FORM}`), call(DB01, "qaf_restore", { p }));
+      note(T("khôi phục có ngay ở DB02"), await nudge());
+    }
+    note(T("biểu mẫu chọn lại được ở cả hai Database"), (await forms()).every(Boolean));
+  }
+
   async function lock(people) {
     for (const [username, p] of Object.entries(people)) await call(DB01, "qaf_account_save", { p: { id: p.id, display_name: p.display_name, job_title: "Tài khoản thử FAKE", active: false, uat_only: false, groups: p.groups, factories: p.factories } }).catch((e) => note(`Khóa ${username}`, false, e.message));
     note("Khóa tài khoản được chuyển ngay sang DB02", await nudge());
@@ -505,6 +572,8 @@ export async function checkPage(main, me) {
       for (const db of DATABASES) codes.push(await flow(db, people));
       await combined(codes);
       await dataset(people, codes);
+      await dashboard();
+      await bin(people, codes);
     } catch (error) {
       if (!String(error.message).startsWith("Dừng ở")) note("Kiểm tra bị dừng", false, error.message);
     } finally {

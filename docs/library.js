@@ -1,6 +1,7 @@
 // Thư viện trường và cấu trúc danh mục. Luôn đọc và ghi ở DB01; DB02 nhận bản sao. Quy tắc và câu báo lỗi do Database quyết định.
 import { call, DB01 } from "./router.js";
 import { during, filterForm, guard, pager, saved } from "./catalog.js";
+import { goneNote, removeBox } from "./trash.js";
 import { act, area, legend, link, list, pickFrom, sheet, text, tick } from "./standards.js";
 import { ask, badge, button, choice, dateBox, dateValue, field, fill, h, lines, select, table, time } from "./ui.js";
 
@@ -49,7 +50,7 @@ export async function fieldPage(main, key, query, me) {
   const run = async (more) => { const r = await act("qaf_field_action", { key, ...more }); await saved(r.text); await again(); };
   const answer = h("output", { class: "help" });
   const box = v.type === "date" ? dateBox("", { "aria-label": "Giá trị thử" }) : x.choices && x.widget === "buttons" ? choice(x.choices, "", { "aria-label": "Giá trị thử" }) : x.choices ? pickFrom("— Chọn —", x.choices, "") : text("", 500, { "aria-label": "Giá trị thử" });
-  fill(main, h("header", { class: "head" }, h("h1", {}, `${x.label} `, badge(v.status, v.status_name)), h("p", { class: "buttons" }, link("#/fields", "Thư viện trường"), v.can.new ? button("Tạo phiên bản mới", () => run({ action: "new" }), { class: "plain" }) : null)), configTabs("fields", me),
+  fill(main, goneNote("field", key, v, again), h("header", { class: "head" }, h("h1", {}, `${x.label} `, badge(v.status, v.status_name)), h("p", { class: "buttons" }, link("#/fields", "Thư viện trường"), v.can.new ? button("Tạo phiên bản mới", () => run({ action: "new" }), { class: "plain" }) : null)), configTabs("fields", me),
     v.retired ? h("p", { class: "note" }, `Ngừng dùng bởi ${v.retired.user}, ${time(v.retired.at)}: ${v.retired.reason}`) : null,
     h("section", { class: "card" }, h("h2", {}, `Phiên bản V${x.no} — ${x.status_name}`), versionLinks(v, `#/fields/${key}`), pairs([["Mã trường", key], ["Loại", v.cls_name], ["Kiểu dữ liệu", v.type_name], ["Nhóm", x.group_name], ["Mô tả", x.description], ["Cách hiển thị", x.widget_name], ["Đơn vị", x.uom_name ?? x.unit], ["Danh mục liên kết", x.master_name], ["Số chữ số thập phân", x.decimals], ["Giới hạn", x.rules],
       ["Lựa chọn", x.options?.length ? x.options.map((o) => `${o.code} — ${o.label}${o.active === false ? " (ngừng dùng)" : ""}`).join("; ") : null], ["Ghi chú thay đổi", x.change_note], ["Người soạn", x.author], ["Sửa gần nhất", who(x.editor, x.updated_at)], ["Kiểm tra", who(x.checker, x.checked_at)], ["Phát hành", who(x.releaser, x.released_at)]]),
@@ -64,7 +65,7 @@ export async function fieldPage(main, key, query, me) {
       answer.className = r.error ? "bad" : "good";
       answer.textContent = r.error ?? `Hợp lệ, hiện là: ${r.text || "(trống)"}`;
     }), answer)),
-    h("section", { class: "card" }, h("h2", {}, "Đang dùng ở đâu"), v.used_in.length || v.used_forms.length ? h("ul", {}, v.used_in.map((s) => h("li", {}, `Cấu trúc danh mục: ${s.name}`)), v.used_forms.map((s) => h("li", {}, `Biểu mẫu: ${s.name}`))) : h("p", { class: "help" }, "Chưa dùng trong cấu trúc hay biểu mẫu nào.")), changes(v.history));
+    h("section", { class: "card" }, h("h2", {}, "Đang dùng ở đâu"), v.used_in.length || v.used_forms.length ? h("ul", {}, v.used_in.map((s) => h("li", {}, `Cấu trúc danh mục: ${s.name}`)), v.used_forms.map((s) => h("li", {}, `Biểu mẫu: ${s.name}`))) : h("p", { class: "help" }, "Chưa dùng trong cấu trúc hay biểu mẫu nào.")), changes(v.history), removeBox("field", key, v, "#/fields"));
 }
 
 // Bảng lựa chọn của trường kiểu danh sách. Mã đã phát hành không bỏ được, chỉ ngừng dùng.

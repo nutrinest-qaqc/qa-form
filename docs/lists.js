@@ -5,6 +5,9 @@ let choices = null;
 export const forgetChoices = () => (choices = null);
 export const loadChoices = async () => (choices ??= await call(DB01, "qaf_choices"));
 
+// Mục đang lọc nhưng không còn chọn được (đã ngừng dùng) vẫn phải hiện trong ô lọc, không để ô ghi “Tất cả”.
+export const known = (options, value) => (value && !options.some(([k]) => String(k) === String(value)) ? [...options, [value, "Mục đã ngừng dùng"]] : options);
+
 const TODO = {
   returned: ["Bị trả lại, cần sửa", "Sửa và nộp lại"], reopened: ["Mở lại, cần nhập", "Nhập và nộp"], draft: ["Đang nhập", "Nhập tiếp"],
   check: ["Chờ tôi giám sát", "Giám sát"], approve: ["Chờ tôi phê duyệt", "Phê duyệt"], stuck: ["Cần trả lại vì tiêu chuẩn đã thu hồi", "Xem và trả lại"],
@@ -68,7 +71,7 @@ export async function recordsPage(main, query, me) {
   const c = await loadChoices();
   const of = (type) => [["", "Tất cả"], ...c.items.filter((i) => type.includes(i.type)).map((i) => [i.id, i.type === "FAC" ? i.name : `${i.code} — ${i.name}`])];
   const text = (name, hint) => h("input", { name, value: query.get(name) ?? "", placeholder: hint });
-  const pick = (name, options) => select(options, query.get(name) ?? "", { name });
+  const pick = (name, options) => select(known(options, query.get(name)), query.get(name) ?? "", { name });
   const form = h("form", { class: "filter", onsubmit: (event) => {
     event.preventDefault();
     const values = [...new FormData(event.target)].filter(([, v]) => v !== "").map(([k, v]) => [k, k === "from" || k === "to" ? isoOf(v) : v]);
@@ -77,7 +80,7 @@ export async function recordsPage(main, query, me) {
     location.hash = `#/records?${q}`;
   } },
     field("Tìm", text("q", "Mã phiếu, tên, COA, container")), field("Lô", text("lot", "Mã lô hoặc số lô")),
-    field("Ngày nhận từ", dateBox(query.get("from"), { name: "from" })), field("đến", dateBox(query.get("to"), { name: "to" })),
+    field("Từ ngày", dateBox(query.get("from"), { name: "from" })), field("đến ngày", dateBox(query.get("to"), { name: "to" })), field("Tính theo", pick("by", [["", "Ngày nhận"], ["inspection", "Ngày kiểm tra"]])),
     field("Nhà máy", pick("factory", of(["FAC"]))), field("Đối tượng", pick("object", of(["PKG", "MAT"]))), field("Nhà cung cấp", pick("supplier", of(["ORG"]))),
     field("Biểu mẫu", pick("form", [["", "Tất cả"], ...c.all_forms.map((f) => [f, f])])), field("Trạng thái", pick("status", [["", "Tất cả hiện hành"], ...Object.entries(STATUS)])),
     field("Kết luận", pick("conclusion", [["", "Tất cả"], ...Object.entries(CONCLUSION)])),
@@ -108,8 +111,10 @@ export async function recordsPage(main, query, me) {
     hand(name, blob);
     say(`Đã tạo tệp ${name}, ${Math.min(ids.length, LIST_MOST)} phiếu.`);
   };
+  const whole = new URLSearchParams(query); // trang dữ liệu tổng hợp gọi loại ngày bằng tên khác
+  if (whole.get("by")) { whole.set("date_kind", whole.get("by")); whole.delete("by"); }
   const exports = h("p", { class: "buttons" }, button("Xuất Excel", () => exportList("xlsx"), { class: "plain small" }), button("Xuất PDF", () => exportList("pdf"), { class: "plain small" }),
-    me.perms.includes("iqc.export_dataset") ? h("a", { href: `#/dataset?${query}`, class: "btn plain small" }, "Xuất dữ liệu tổng hợp") : null);
+    me.perms.includes("iqc.export_dataset") ? h("a", { href: `#/dataset?${whole}`, class: "btn plain small" }, "Xuất dữ liệu tổng hợp") : null);
   fill(main, h("header", { class: "head" }, h("h1", {}, "Phiếu kiểm tra"), me.perms.includes("iqc.add_iqcrecord") ? button("Lập phiếu mới", newRecord) : null),
     h("details", { open: [...query.keys()].length > 0 }, h("summary", {}, "Tìm và lọc"), form), warn, exports, count,
     h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, ["Phiếu", "Ngày nhận", "Biểu mẫu", "Đối tượng", "Lô", "Nhà cung cấp", "Nhà máy", "Trạng thái", "Kết luận"].map((t) => h("th", {}, t)))), body)), more);

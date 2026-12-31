@@ -1,6 +1,7 @@
 // Trang phiếu: dựng theo cấu hình biểu mẫu do Database gửi về, không có phần riêng cho từng biểu mẫu.
 // Màn hình chỉ hiển thị và gửi lại. Quyền, tiêu chuẩn, số mẫu, đánh giá và kết luận do Database quyết định.
 import { call, currentToken, DB01, dbOf, other } from "./router.js";
+import { removeButton } from "./trash.js";
 import { $, ask, fill, badge, button, choice, CONCLUSION, dateBox, dateValue, day, fail, field, h, halfDate, isoOf, LEVEL, lines, partial, RESULT, rev, say, select, STATUS, table, time } from "./ui.js";
 
 const AUTOSAVE_MS = 2500;
@@ -499,7 +500,7 @@ export async function recordPage(main, id, trial = null) {
     fill(main, [
       trial ? h("header", { class: "card head" }, h("div", {}, h("h1", {}, `Nhập thử: ${page.form.code} — ${page.form.title}`), h("p", {}, `Biểu mẫu phiên bản ${page.form.version} · Không tạo phiếu, không lưu gì.`)), trial.bare ? null : h("nav", { class: "buttons" }, h("a", { href: `#/forms/${id}/trial`, class: "btn plain small" }, "Chọn đối tượng khác"), h("a", { href: `#/forms/${id}/look`, class: "btn plain small" }, "Xem bố cục"), h("a", { href: `#/forms/${id}`, class: "btn plain small" }, "Về biểu mẫu")))
       : h("header", { class: "card head" }, h("div", {}, h("h1", {}, `${page.form.code} — ${page.form.title}`), h("p", {}, h("b", {}, page.record), ` · Biểu mẫu phiên bản ${page.form.version} · Lập bởi ${page.author} · ${page.db} `, badge(page.status, page.status_name))),
-        h("nav", { class: "buttons" }, h("a", { href: `#/record/${id}/history`, class: "btn plain small" }, "Lịch sử và Revision"), button("Xuất Excel", () => exportFile("xlsx"), { class: "plain small" }), button("Xuất PDF", () => exportFile("pdf"), { class: "plain small" }), page.revisions.length > 1 ? page.revisions.filter((r) => String(r.id) !== String(id)).map((r) => h("a", { href: `#/record/${r.id}`, class: "btn plain small" }, `${rev(r.rev)}: ${r.status_name}`)) : null)),
+        h("nav", { class: "buttons" }, h("a", { href: `#/record/${id}/history`, class: "btn plain small" }, "Lịch sử và Revision"), button("Xuất Excel", () => exportFile("xlsx"), { class: "plain small" }), button("Xuất PDF", () => exportFile("pdf"), { class: "plain small" }), page.revisions.length > 1 ? page.revisions.filter((r) => String(r.id) !== String(id)).map((r) => h("a", { href: `#/record/${r.id}`, class: "btn plain small" }, `${rev(r.rev)}: ${r.status_name}`)) : null, removeButton("record", id, () => { open?.close(); open = null; location.hash = "#/records"; }))),
       page.data_use === "UAT" ? h("p", { class: "note" }, "Phiếu UAT, không dùng để quyết định lô hàng chính thức.") : null,
       page.flags.editable ? h("p", { class: "help" }, h("span", { class: "key need" }, "Vàng nhạt, có *"), " bắt buộc nhập trước khi nộp · ", h("span", { class: "key" }, "Trắng"), " không bắt buộc · ", h("span", { class: "key auto" }, "Xám"), " hệ thống tự điền") : null,
       trial && page.errors.length ? h("div", { class: "note bad", role: "alert" }, h("b", {}, "Cần sửa:"), h("ul", {}, page.errors.map((t) => h("li", {}, t)))) : null, notices(), groups(), lots(),
@@ -609,7 +610,7 @@ export function partName(key, names) {
   return "";
 }
 const plain = (v) => (Array.isArray(v) ? v.map(plain).join(", ") : typeof v === "string" ? VALUE[v] ?? (/^\d{4}-\d\d-\d\d$/.test(v) ? day(v) : /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? time(v) : v) : words(v));
-const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu", EXPORT: "Xuất tệp" };
+const ACTION = { CREATE: "Lập phiếu", UPDATE: "Sửa", AUTOSAVE: "Tự lưu", STATUS: "Chuyển trạng thái", REOPEN: "Mở lại", STANDARD_CHANGE: "Đổi tiêu chuẩn", TYPING: "Nhập liệu", EXPORT: "Xuất tệp", TRASH: "Xóa vào Thùng rác", RESTORE: "Khôi phục" };
 const words = (v) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
 export async function historyPage(main, id) {
   const v = await call(dbOf(id), "qaf_record_history", { p_id: id });

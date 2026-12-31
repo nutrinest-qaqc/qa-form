@@ -2,6 +2,7 @@
 // Quy tắc và câu báo lỗi do Database quyết định; giới hạn, số mẫu, Ac/Re luôn lấy từ tiêu chuẩn, không khai báo ở đây.
 import { call, DB01, DB02 } from "./router.js";
 import { during, filterForm, guard, saved } from "./catalog.js";
+import { goneNote, removeBox } from "./trash.js";
 import { act, area, legend, link, list, nameOf, pickFrom, simpleForm, text } from "./standards.js";
 import { changes, configTabs, pairs, who } from "./library.js";
 import { recordPage } from "./record.js";
@@ -42,7 +43,7 @@ export async function formPage(main, id, me) {
   const c = v.can;
   const whole = !v.problems.length;
   const again = ["RETIRED", "SUPERSEDED"].includes(v.status);
-  fill(main, h("header", { class: "head" }, h("h1", {}, `${v.code} — ${v.title} `, state(v.status, `${v.version} · ${v.status_name}`)), h("p", { class: "buttons" }, link("#/forms", "Biểu mẫu"), whole && !v.old ? [link(`#/forms/${id}/trial`, "Nhập thử"), link(`#/forms/${id}/look`, "Xem bố cục")] : null,
+  fill(main, goneNote("form", v.code, v, () => formPage(main, id, me)), h("header", { class: "head" }, h("h1", {}, `${v.code} — ${v.title} `, state(v.status, `${v.version} · ${v.status_name}`)), h("p", { class: "buttons" }, link("#/forms", "Biểu mẫu"), whole && !v.old ? [link(`#/forms/${id}/trial`, "Nhập thử"), link(`#/forms/${id}/look`, "Xem bố cục")] : null,
     c.copy ? link(`#/forms/new?copy=${id}`, "Sao chép thành biểu mẫu mới") : null, c.new ? button("Tạo phiên bản mới", () => run("new"), { class: "plain small" }) : null, c.new && again ? button("Tạo phiên bản mới từ bản này", () => run("new", { source: true }), { class: "plain small" }) : null)), configTabs("forms", me),
     v.status === "RETIRED" ? h("p", { class: "note" }, "Phiên bản này đã ngừng sử dụng: không lập phiếu mới, không sửa, chỉ để xem lại. Muốn dùng lại nội dung, hãy tạo phiên bản mới từ bản này.") : null,
     v.old ? h("p", { class: "note" }, "Phiên bản này theo khuôn cũ và chỉ để đọc. Bản đã phát hành và phiếu đã lập không thay đổi; phiên bản tiếp theo soạn trên trang này như mọi biểu mẫu khác.") : null,
@@ -61,7 +62,7 @@ export async function formPage(main, id, me) {
       h("p", {}, h("b", {}, "Điều kiện nhận lô: "), v.conditions.map(([, n]) => n).join("; ") || "—", v.source === "STANDARD" ? "; cộng các điều kiện lô khác của tiêu chuẩn (nếu có)." : "."), h("p", {}, h("b", {}, "Mật độ bảng mẫu: "), v.density),
       h("p", { class: "help" }, "Quy trình: lập, nộp (cấp 1), giám sát (cấp 2), phê duyệt (cấp 3); ba người khác nhau.")),
     h("section", { class: "card" }, h("h2", {}, `Các phiên bản của ${v.code}`), table(["Phiên bản", "Trạng thái", "Hiệu lực từ", "Soạn", "Phát hành"], v.versions.map((x) => h("tr", {}, h("td", {}, x.id === v.id ? h("b", {}, `${x.version} (đang xem)`) : h("a", { href: `#/forms/${x.id}` }, x.version)), h("td", {}, state(x.status, x.name)), h("td", {}, day(x.from) || "—"), h("td", {}, x.author), h("td", {}, x.releaser ?? "—"))))),
-    changes(v.history));
+    changes(v.history), removeBox("form", v.code, v, "#/forms"));
 }
 
 // ------------------------------------------------------------------ tạo biểu mẫu

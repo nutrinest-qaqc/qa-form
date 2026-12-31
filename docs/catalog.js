@@ -1,6 +1,7 @@
 // Danh mục dùng chung và liên kết nhà cung cấp, nhà sản xuất. Luôn đọc và ghi ở DB01; DB02 nhận bản sao.
 import { call, DB01, nudge } from "./router.js";
 import { forgetChoices } from "./lists.js";
+import { goneNote, removeBox } from "./trash.js";
 import { ask, badge, button, choice, dateBox, dateValue, day, field, fill, h, lines, say, select, table, time } from "./ui.js";
 
 const STATUSES = [["ACTIVE", "Đang dùng"], ["DRAFT", "Nháp"], ["INACTIVE", "Tạm ngưng"], ["RETIRED", "Ngừng hẳn"]];
@@ -111,7 +112,7 @@ export async function masterPage(main, code, me) {
   const again = () => masterPage(main, code, me);
   const row = (label, value) => [h("dt", {}, label), h("dd", {}, value || "—")];
   const canEdit = may(me, "change_masteritem");
-  fill(main, h("p", {}, h("a", { href: url("master", { type: m.type }) }, `‹ ${m.type_name}`)),
+  fill(main, h("p", {}, h("a", { href: url("master", { type: m.type }) }, `‹ ${m.type_name}`)), goneNote("master", m.code, m, again),
     h("section", { class: "card" }, h("header", { class: "head" }, h("h1", {}, m.name, " ", badge(m.status, m.status_name)), canEdit ? h("a", { href: `#/master/${m.code}/edit`, class: "btn" }, "Sửa") : null),
       h("p", {}, h("b", {}, m.code), ` · ${m.type_name}`, m.group ? [" · Nhóm ", to(m.group[0], m.group[1])] : null),
       m.newer ? h("div", { class: "note" }, h("p", {}, `Cấu trúc hiện hành là ${m.newer.name}; mục này đang theo ${m.structure ?? "cấu trúc chỉ có trường hệ thống"}.`), m.newer.missing.length ? h("p", {}, `Cần bổ sung: ${m.newer.missing.join(", ")}.`) : null, m.newer.invalid.length ? h("p", {}, `Giá trị không còn phù hợp: ${m.newer.invalid.join(", ")}.`) : null,
@@ -122,7 +123,7 @@ export async function masterPage(main, code, me) {
     m.links ? h("section", { class: "card" }, h("h2", {}, "Nhà cung cấp, nhà sản xuất"), linkRows(m.links, me, again), m.status === "ACTIVE" && may(me, "add_masterrelation") ? h("details", {}, h("summary", {}, "Thêm liên kết"), linkForm([[m.code, m.name]], m.orgs, again)) : null) : null,
     m.linked_to ? h("section", { class: "card" }, h("h2", {}, "Đang được liên kết với"), m.linked_to.length ? table(["Đối tượng", "Vai trò", "Từ ngày", "Đến ngày", "Tình trạng"], m.linked_to.map((r) => h("tr", { class: r.open ? "" : "old" }, h("td", {}, to(r.item, `${r.item} — ${r.item_name}`)), h("td", {}, r.role), h("td", {}, day(r.from)), h("td", {}, day(r.to) || "—"), h("td", {}, r.state)))) : h("p", { class: "help" }, "Chưa có liên kết.")) : null,
     m.member_types ? h("section", { class: "card" }, h("h2", {}, `Mục trong nhóm (${m.members.n})`), m.members.rows.map(([c, n]) => h("p", {}, to(c, `${c} — ${n}`))), m.member_types.map(([t, n]) => h("a", { href: url("master", { type: t, group: m.code }), class: "btn plain small" }, `Xem danh sách ${n.toLowerCase()}`))) : null,
-    h("section", { class: "card" }, h("h2", {}, "Lịch sử"), m.history.length ? table(["Thời gian", "Người", "Việc", "Thay đổi"], m.history.map((x) => h("tr", {}, h("td", { class: "code" }, time(x.at)), h("td", {}, x.user), h("td", {}, x.what), h("td", {}, x.changes.map(([l, a, b]) => h("small", {}, h("b", {}, l), x.new ? `: ${b || "—"}` : `: ${a || "—"} → ${b || "—"}`)))))) : h("p", { class: "help" }, "Chưa có.")));
+    h("section", { class: "card" }, h("h2", {}, "Lịch sử"), m.history.length ? table(["Thời gian", "Người", "Việc", "Thay đổi"], m.history.map((x) => h("tr", {}, h("td", { class: "code" }, time(x.at)), h("td", {}, x.user), h("td", {}, x.what), h("td", {}, x.changes.map(([l, a, b]) => h("small", {}, h("b", {}, l), x.new ? `: ${b || "—"}` : `: ${a || "—"} → ${b || "—"}`)))))) : h("p", { class: "help" }, "Chưa có.")), removeBox("master", m.code, m, url("master", { type: m.type })));
 }
 
 // ------------------------------------------------------------------ thêm, sửa

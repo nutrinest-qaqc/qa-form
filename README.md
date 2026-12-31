@@ -50,3 +50,9 @@ Chỉ khóa **publishable** được ghi trong `docs/config.js`.
 - PDF nhúng phông Noto Sans (`docs/fonts/`, giấy phép SIL Open Font License, xem `OFL-LICENSE.txt`), chỉ tải khi in PDF lần đầu.
 - **Danh sách phiếu** xuất theo đúng bộ lọc và thứ tự đang xem, tối đa 2.000 phiếu một tệp.
 - **Xuất dữ liệu tổng hợp** (`docs/dataset.js`): một tệp Excel, một trang tính, mỗi chỉ tiêu và mỗi mẫu một dòng, gộp phiếu của cả hai Database. Cần quyền `iqc.export_dataset`; xem các phiên bản cũ cần thêm `iqc.export_dataset_history`. Tệp chỉ được đưa ra khi số dòng ghi được bằng đúng số dòng hai Database đã đếm; một Database không trả lời thì không có tệp.
+
+## Dashboard, quyền của quản trị và Thùng rác
+
+- **Dashboard** (`docs/dashboard.js`, hàm `qaf_dashboard`): mỗi Database trả số đếm và tổng, trang Web cộng lại rồi mới tính tỷ lệ và trung bình. Kết quả chỉ tính trên phiếu đã phê duyệt. Mỗi con số có liên kết mở đúng các phiếu đó.
+- Tài khoản có vai trò `QAF_ADMIN` tự cấp được mọi vai trò cho chính mình (nút **Cấp mọi quyền cho tôi**). Quy tắc ba người khác nhau khi giám sát, phê duyệt vẫn giữ. Chỉ `QAF_ADMIN` giao hoặc bỏ được vai trò `QAF_ADMIN` và `QAF_DATA_DELETE`.
+- **Thùng rác** (`docs/trash.js`, bảng `qaf.trash`, `qaf.record_trash`): quyền `core.delete_data` xóa được phiếu ở mọi trạng thái, danh mục, tiêu chuẩn, kế hoạch lấy mẫu, biểu mẫu và trường (trừ trường hệ thống). Xóa là đánh dấu, bắt buộc có lý do, có nhật ký và khôi phục được; không có lệnh xóa vĩnh viễn.

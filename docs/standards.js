@@ -1,6 +1,7 @@
 // Tiêu chuẩn và lấy mẫu. Luôn đọc và ghi ở DB01; DB02 nhận bản sao. Quy tắc và câu báo lỗi do Database quyết định.
 import { call, DB01 } from "./router.js";
 import { during, filterForm, guard, pager, saved, url } from "./catalog.js";
+import { goneNote, removeBox } from "./trash.js";
 import { ask, badge, button, dateBox, dateValue, day, field, fill, h, lines, say, select, table, time } from "./ui.js";
 
 const STATUSES = [["DRAFT", "Nháp"], ["REVIEW", "Chờ duyệt"], ["APPROVED", "Đã phát hành"], ["SUPERSEDED", "Đã thu hồi"], ["RETIRED", "Ngừng sử dụng"]];
@@ -161,7 +162,7 @@ export async function standardPage(main, id) {
   const again = () => standardPage(main, id);
   const c = v.can;
   const row = (label, value) => [h("dt", {}, label), h("dd", {}, value || "—")];
-  fill(main, h("p", {}, h("a", { href: "#/standards" }, "‹ Danh sách tiêu chuẩn")),
+  fill(main, h("p", {}, h("a", { href: "#/standards" }, "‹ Danh sách tiêu chuẩn")), goneNote("standard", v.code, v, again),
     h("section", { class: "card" }, h("header", { class: "head" }, h("h1", {}, `${v.label} — ${v.name} `, badge(v.status, v.status_name)), h("div", { class: "buttons" }, c.edit ? link(`#/standards/${v.id}/edit`, "Sửa thông tin") : null, c.name ? link(`#/standards/${v.id}/name?set=${v.set}`, "Sửa tên, mô tả") : null, link(`#/standards/${v.id}/trial`, "Thử đánh giá"), link(url("standards/resolve", { assume: v.open ? v.id : "" }), "Thử chọn tiêu chuẩn"),
       c.copy ? link(url("standards/new", { copy: v.id }), "Sao chép thành bộ khác") : null, c.clone ? link(`#/standards/${v.id}/clone?set=${v.set}`, "Tạo phiên bản mới", "btn small") : null)),
       h("dl", {}, row("Nhóm", `${v.group} ${v.group_name}`), row("Hiệu lực", `${span(v)}${v.period ? ` · ${v.period}` : ""}`), v.description ? row("Mô tả", v.description) : null, row("Nguồn", v.source), v.basis ? row("Căn cứ phạm vi riêng", v.basis) : null, row("Ngày sản xuất của lô", nameOf(NSX, v.nsx_rule, "Chưa khai báo, coi như bắt buộc")), row("Số lô nhà sản xuất", nameOf(MFR, v.mfr_lot_rule, "Chưa khai báo, không bắt buộc")),
@@ -175,7 +176,7 @@ export async function standardPage(main, id) {
     }, { class: "plain small" })) : null))) : h("p", { class: "help" }, "Chưa chọn đối tượng."), v.choices ? scopeForm(v, again) : null),
     standardLines(v, again),
     v.snapshot ? h("section", { class: "card" }, h("h2", {}, "Bản ghi phát hành"), h("p", {}, "Hệ thống đã lưu nguyên tên chỉ tiêu, đơn vị, giới hạn, kế hoạch lấy mẫu tại thời điểm phát hành."), h("small", {}, `Quy tắc ${v.snapshot.rule} · SHA-256: ${String(v.snapshot.sha).slice(0, 16)}…`), v.snapshot.renamed.length ? h("p", { class: "note" }, h("b", {}, "Tên trong Danh mục đã đổi sau khi phát hành: "), v.snapshot.renamed.join("; ")) : null) : null,
-    versions(v, std), history(v.history));
+    versions(v, std), history(v.history), removeBox("standard", v.code, v, "#/standards"));
 }
 
 // ------------------------------------------------------------------ thêm, sửa thông tin tiêu chuẩn
@@ -453,11 +454,11 @@ export async function samplingPage(main, id) {
   const f = v.facts;
   const row = (label, value) => [h("dt", {}, label), h("dd", {}, value || "—")];
   guard(null);
-  fill(main, h("p", {}, h("a", { href: "#/sampling" }, "‹ Kế hoạch lấy mẫu")),
+  fill(main, h("p", {}, h("a", { href: "#/sampling" }, "‹ Kế hoạch lấy mẫu")), goneNote("sampling", v.code, v, again),
     h("section", { class: "card" }, h("header", { class: "head" }, h("h1", {}, `${v.label} — ${v.name} `, badge(v.status, v.status_name)), h("div", { class: "buttons" }, c.edit ? link(`#/sampling/${v.id}/edit`, "Sửa thông tin") : null, c.clone ? link(`#/sampling/${v.id}/clone?set=${v.set}`, "Tạo phiên bản mới", "btn small") : null)),
       h("dl", {}, row("Phương thức", v.method === "SM02" ? "SM02 — Lấy mẫu AQL kế hoạch đơn" : "SM01 — Lấy mẫu cố định"), v.two ? row("Chế độ kiểm tra", v.mode) : null, row("Hiệu lực", span(v)), row("Tài liệu nguồn", v.source), v.two ? row("Phiên bản tài liệu nguồn", v.source_version ?? "Chưa ghi") : null, v.handling ? row("Xử lý mẫu không đạt", v.handling) : null, v.note ? row("Ghi chú", v.note) : null, row("Soạn", v.author), v.approver ? row("Kiểm tra, phê duyệt", `${v.approver}, ${time(v.approved_at)}`) : null),
       v.two ? h("p", {}, `${f.letters} mã cỡ mẫu × ${f.levels} mức AQL = ${f.cells} ô, gồm ${f.value} ô Ac/Re, ${f.arrow} ô chuyển mã, ${f.na} ô không áp dụng, ${f.empty} ô thiếu dữ liệu.`) : h("p", { class: "note" }, "Kế hoạch dạng cũ, chỉ để đọc hồ sơ lịch sử: không tạo mới, không sửa và không chọn được cho tiêu chuẩn mới. Phiếu đã lập vẫn đọc và xử lý được."),
       list("Chưa phát hành được:", v.problems, "note bad"), list("Cần xem lại:", v.warnings), v.two ? list("⚠ Dữ liệu chưa xác minh với nguồn chính thức, chỉ dùng cho FAKE:", v.marks.map((m) => `${m.text} (ghi ${time(m.at)}, ${m.user})`)) : list("Bảng còn khoảng trống:", v.gaps), flow(v, "qaf_sampling_action", again), c.mark ? markForm(v, again) : null),
     v.two ? [v.letters.length && v.levels.length ? lookup(v) : null, samplingTables(v, again)] : h("section", { class: "card" }, h("h2", {}, `Bảng cỡ mẫu (${v.entries.length} dòng)`), table(["Mức", "Chế độ", "Cỡ lô", "Mã", "n", "AQL", "Ac", "Re"], v.entries.map((e) => h("tr", {}, [e.level, e.severity, `${e.min ?? "—"} – ${e.max ?? "không giới hạn"}`, e.letter, e.n, e.aql, e.ac, e.re].map((x) => h("td", {}, String(x ?? ""))))))),
-    h("section", { class: "card" }, h("h2", {}, "Tiêu chuẩn tham chiếu"), h("p", {}, h("b", {}, "Đang dùng: "), comma(v.left.map((x) => std(...x)), "không có.")), h("p", {}, h("b", {}, "Lịch sử, bản nháp: "), comma(v.used.map((x) => std(...x)), "không có."))), versions(v, smp), history(v.history));
+    h("section", { class: "card" }, h("h2", {}, "Tiêu chuẩn tham chiếu"), h("p", {}, h("b", {}, "Đang dùng: "), comma(v.left.map((x) => std(...x)), "không có.")), h("p", {}, h("b", {}, "Lịch sử, bản nháp: "), comma(v.used.map((x) => std(...x)), "không có."))), versions(v, smp), history(v.history), removeBox("sampling", v.code, v, "#/sampling"));
 }

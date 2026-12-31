@@ -1,6 +1,6 @@
 # QA-FORM ONLINE
 
-Một trang Web, hai Database Supabase dùng chung (DB01, DB02).
+Một trang Web, hai Database Supabase dùng chung (DB01, DB02). Địa chỉ: https://nutrinest-qaqc.github.io/qa-form/
 
 **Giai đoạn hiện tại: bản thử với dữ liệu giả, chưa vận hành chính thức.**
 Trang Web đã có: đăng nhập, đổi mật khẩu, tài khoản và quyền, danh sách phiếu, công việc của tôi, nhập và duyệt phiếu, mở lại, đổi tiêu chuẩn, lịch sử, khai báo danh mục, tiêu chuẩn và kế hoạch lấy mẫu, đồng bộ hai Database.

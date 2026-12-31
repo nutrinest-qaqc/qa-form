@@ -51,7 +51,7 @@ async function newRecord() {
   objects();
   const request = crypto.randomUUID(); // cùng một mã cho mọi lần bấm trong hộp này: không tạo hai phiếu
   const error = h("p", { class: "bad", role: "alert" });
-  const dialog = h("dialog", { onclose: () => dialog.remove() }, h("h2", {}, "Lập phiếu mới"), field("Biểu mẫu", form), field("Nhà máy", factory), field("Đối tượng kiểm tra", object), error,
+  const dialog = h("dialog", { onclose: () => dialog.remove() }, h("h2", {}, "Lập phiếu mới"), field("Biểu mẫu *", form), field("Nhà máy *", factory), field("Đối tượng kiểm tra *", object), error,
     h("p", { class: "buttons" }, button("Lập phiếu", async () => {
       if (!object.value) { error.textContent = "Hãy chọn đối tượng kiểm tra."; return; }
       try {

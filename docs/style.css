@@ -1,4 +1,5 @@
-:root { --ink: #1c2733; --soft: #5b6b7a; --line: #d5dbe1; --tint: #f3f6f9; --main: #0b5cad; --good: #14703a; --bad: #b3261e; --warn: #fff6dd; }
+/* Màu ô: vàng nhạt = bắt buộc nhập; trắng = không bắt buộc; xám = hệ thống tự điền. */
+:root { --need: #fff9db; --auto: #f1f3f5; --ink: #1c2733; --soft: #5b6b7a; --line: #d5dbe1; --tint: #f3f6f9; --main: #0b5cad; --good: #14703a; --bad: #b3261e; --warn: #fff6dd; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; font: 15px/1.45 system-ui, "Segoe UI", sans-serif; color: var(--ink); background: #fff; }
@@ -31,6 +32,11 @@ small { display: block; color: var(--soft); font-size: .84rem; }
 .narrow { max-width: 380px; margin: 24px auto; display: grid; gap: 10px; }
 input, select, textarea, button, .btn { font: inherit; }
 input:not([type=checkbox]):not([type=file]), select, textarea { width: 100%; padding: 6px 8px; border: 1px solid #8b98a5; border-radius: 4px; background: #fff; color: inherit; }
+.need > input:not([type=checkbox]):not([type=file]), .need > select, .need > textarea { background: var(--need); }
+td.auto, .key.auto, .field.auto > b { background: var(--auto); }
+.field.auto > b { padding: 6px 8px; border-radius: 4px; font-weight: 500; }
+.key { display: inline-block; padding: 0 8px; border: 1px solid #8b98a5; border-radius: 4px; color: var(--ink); }
+.key.need { background: var(--need); }
 :focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
 button, .btn { display: inline-block; padding: 7px 14px; border: 1px solid var(--main); border-radius: 4px; background: var(--main); color: #fff; cursor: pointer; text-decoration: none; }
 button.plain, .btn.plain { background: #fff; color: var(--main); }
@@ -60,6 +66,7 @@ tr.warn { background: var(--warn); }
 .lots input, .lots select { min-width: 110px; }
 .cells { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .cell, input.cell:not([type=checkbox]):not([type=file]), button.cell { width: 58px; min-height: 34px; padding: 4px; text-align: center; border: 1px solid #8b98a5; border-radius: 4px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cells > input.cell:not([type=checkbox]):not([type=file]), .cells > button.cell { background: var(--need); }
 button.cell { width: 42px; }
 .cells .j-PASS { background: #e3f3e8 !important; border-color: var(--good); }
 .cells .j-FAIL, .cells .oor { background: #fbe0de !important; border-color: var(--bad); font-weight: 600; }

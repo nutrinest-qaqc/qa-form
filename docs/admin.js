@@ -17,7 +17,7 @@ export function passwordPage(main, forced) {
   const input = (auto) => h("input", { type: "password", autocomplete: auto, required: true });
   const [old, next, again] = [input("current-password"), input("new-password"), input("new-password")];
   fill(main, h("h1", {}, "Đổi mật khẩu"), forced ? h("p", { class: "note" }, "Mật khẩu này do người quản trị đặt tạm. Hãy đổi sang mật khẩu của riêng bạn trước khi làm việc.") : null, h("form", { class: "narrow", onsubmit: (e) => e.preventDefault() },
-    field("Mật khẩu hiện tại", old), field(`Mật khẩu mới (ít nhất ${NEW_LENGTH} ký tự)`, next), field("Nhập lại mật khẩu mới", again), button("Đổi mật khẩu", async () => {
+    field("Mật khẩu hiện tại *", old), field(`Mật khẩu mới * (ít nhất ${NEW_LENGTH} ký tự)`, next), field("Nhập lại mật khẩu mới *", again), button("Đổi mật khẩu", async () => {
       if (next.value.length < NEW_LENGTH) throw new Error(`Mật khẩu mới cần ít nhất ${NEW_LENGTH} ký tự.`);
       if (next.value !== again.value) throw new Error("Hai lần nhập mật khẩu mới không giống nhau.");
       if (next.value === old.value) throw new Error("Mật khẩu mới phải khác mật khẩu hiện tại.");
@@ -62,7 +62,7 @@ export async function accountsPage(main, me) {
     sync();
     const error = h("p", { class: "bad", role: "alert" });
     const dialog = h("dialog", { class: "wide", onclose: () => dialog.remove() }, h("h2", {}, a ? `Tài khoản ${a.username}` : "Thêm tài khoản"),
-      field("Tên đăng nhập", name, a ? "Không đổi được." : "Chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang."), field("Họ tên hiển thị *", show), field("Chức danh", job), h("label", { class: "check" }, active, "Đang hoạt động (bỏ chọn để khóa)"), h("label", { class: "check" }, uat, "Chỉ dùng cho UAT"),
+      field(a ? "Tên đăng nhập" : "Tên đăng nhập *", name, a ? "Không đổi được." : "Chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang."), field("Họ tên hiển thị *", show), field("Chức danh", job), h("label", { class: "check" }, active, "Đang hoạt động (bỏ chọn để khóa)"), h("label", { class: "check" }, uat, "Chỉ dùng cho UAT"),
       h("fieldset", {}, h("legend", {}, "Vai trò và quyền"), roles.map(([g, b]) => h("label", { class: "check" }, b, g.label))), Object.values(blocks), h("p", { class: "help" }, "Có vai trò nhưng chưa giao nhà máy thì chưa làm được việc đó. Ba cấp xác nhận phải là ba người khác nhau."), error,
       h("p", { class: "buttons" }, button("Lưu", async () => {
         const factories = {};

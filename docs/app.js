@@ -30,7 +30,7 @@ function loginPage(note) {
     } finally {
       go.disabled = false;
     }
-  } }, h("h1", {}, "QA-FORM"), note ? h("p", { class: "bad" }, note) : null, field("Tên đăng nhập", name), field("Mật khẩu", password), go, h("p", { class: "help" }, "Quên mật khẩu: nhờ người quản trị đặt mật khẩu tạm.")));
+  } }, h("h1", {}, "QA-FORM"), note ? h("p", { class: "bad" }, note) : null, field("Tên đăng nhập *", name), field("Mật khẩu *", password), go, h("p", { class: "help" }, "Quên mật khẩu: nhờ người quản trị đặt mật khẩu tạm.")));
   name.focus();
 }
 

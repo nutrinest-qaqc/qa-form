@@ -171,18 +171,21 @@ export async function recordPage(main, id) {
     const number = ["decimal", "int"].includes(cell.type);
     return h("input", { ...props, type: "text", value: cell.value, ...(number ? { inputmode: "decimal" } : {}) });
   };
+  // Các mục Database luôn đòi khi nộp, kể cả khi biểu mẫu không đánh dấu bắt buộc.
+  const must = (cell) => cell.star || (cell.group === "fields" && [...(page.lots ? [] : ["received_qty", "qty_uom", "lot_no"]), "factory", "package", "supplier_org", "received_date", "inspection_date"].includes(cell.key));
   const groups = () => page.groups.filter((g) => g.cells?.length).map((g) =>
     h("section", { class: "card" }, h("h2", {}, g.title), h("div", { class: "fields" }, g.cells.map((cell) => {
-      const label = `${cell.label}${cell.unit ? ` (${cell.unit})` : ""}${cell.star ? " *" : ""}`;
-      return cell.ro ? h("div", { class: "field" }, h("span", {}, label), h("b", {}, cell.text || "—"), cell.hint ? h("small", {}, cell.hint) : null) : field(label, control(cell), cell.hint);
+      const label = `${cell.label}${cell.unit ? ` (${cell.unit})` : ""}${must(cell) ? " *" : ""}`;
+      return cell.ro ? h("div", { class: page.flags.editable ? "field auto" : "field" }, h("span", {}, label), h("b", {}, cell.text || "—"), cell.hint ? h("small", {}, cell.hint) : null) : field(label, control(cell), cell.hint);
     }))));
 
   const autoLot = (iso) => (iso ? iso.slice(8, 10) + iso.slice(5, 7) + iso.slice(2, 4) : "—");
   const lotRow = (l = {}) => {
     const auto = h("output", {}, autoLot(l.pd));
-    const cell = (key, props) => h("td", {}, h("input", { data: { l: key }, oninput: changed, value: l[key] ?? "", "aria-label": key, ...props }));
-    const tr = h("tr", { data: { lot: l.id ?? "" } }, cell("pd", { type: "date", oninput: (e) => { auto.textContent = autoLot(e.target.value); changed(); } }), h("td", {}, auto),
-      cell("ml", { type: "text", maxlength: "100" }), cell("qty", { type: "text", inputmode: "decimal", class: "num" }), h("td", {}, select([["", "—"], ...(page.lots.uoms ?? [])], l.uom ?? "", { data: { l: "uom" }, oninput: changed, "aria-label": "Đơn vị" })), cell("exp", { type: "date" }),
+    const { nsx, ml } = page.lots;
+    const cell = (key, props, need) => h("td", { class: need ? "need" : "" }, h("input", { data: { l: key }, oninput: changed, value: l[key] ?? "", "aria-label": key, ...props }));
+    const tr = h("tr", { data: { lot: l.id ?? "" } }, cell("pd", { type: "date", oninput: (e) => { auto.textContent = autoLot(e.target.value); changed(); } }, nsx), h("td", { class: "auto" }, auto),
+      cell("ml", { type: "text", maxlength: "100" }, ml), cell("qty", { type: "text", inputmode: "decimal", class: "num" }, true), h("td", { class: "need" }, select([["", "—"], ...(page.lots.uoms ?? [])], l.uom ?? "", { data: { l: "uom" }, oninput: changed, "aria-label": "Đơn vị" })), cell("exp", { type: "date" }),
       h("td", {}, h("button", { type: "button", class: "plain small", "aria-label": "Xóa dòng lô", onclick: () => { if (tr.dataset.lot) gone.push(tr.dataset.lot); tr.remove(); changed(); } }, "✕")));
     return tr;
   };
@@ -289,7 +292,7 @@ export async function recordPage(main, id) {
   const conditions = () => page.conditions.length ? h("section", { class: "card" }, h("h2", {}, "Điều kiện kiểm tra"), h("div", { class: "fields" }, page.conditions.map((c) => {
     const note = c.standard && c.standard !== c.label ? c.standard : null;
     return page.flags.editable
-      ? field(c.label, select([["", "— Chưa chọn —"], ["PASS", "Đạt"], ["FAIL", "Không đạt"], ...(c.na_ok ? [["NA", "N/A"]] : [])], c.result === "INCOMPLETE" ? "" : c.result, { data: { g: "conds", k: c.code }, oninput: changed }), note)
+      ? field(`${c.label} *`, select([["", "— Chưa chọn —"], ["PASS", "Đạt"], ["FAIL", "Không đạt"], ...(c.na_ok ? [["NA", "N/A"]] : [])], c.result === "INCOMPLETE" ? "" : c.result, { data: { g: "conds", k: c.code }, oninput: changed }), note)
       : h("div", { class: "field" }, h("span", {}, c.label), h("b", { class: `res r-${c.result}` }, RESULT[c.result] ?? c.result), note ? h("small", {}, note) : null);
   }))) : null;
 
@@ -333,9 +336,15 @@ export async function recordPage(main, id) {
     };
     const parts = {
       CONDITIONAL: [area("acceptance_conditions", "Điều kiện chấp nhận *")],
-      PARTIAL: [area("accepted_qty", `Số lượng chấp nhận * (trong ${d?.total ?? page.received_qty ?? "—"})`, h("input", { type: "text", inputmode: "decimal", value: draft.accepted_qty ?? "" })), area("partial_scope", "Phạm vi chấp nhận *"), area("use_conditions", "Điều kiện sử dụng")],
+      PARTIAL: [area("accepted_qty", `Số lượng chấp nhận * (trong ${d?.total ?? page.received_qty ?? "—"})`, h("input", { type: "text", inputmode: "decimal", value: draft.accepted_qty ?? "" })), area("partial_scope", "Phạm vi chấp nhận *"), area("use_conditions", "Điều kiện sử dụng *")],
     };
-    const show = (v) => Object.entries(parts).forEach(([k, list]) => list.forEach((el) => (el.hidden = k !== v)));
+    const reason = area("reason", "Lý do");
+    const show = (v) => {
+      Object.entries(parts).forEach(([k, list]) => list.forEach((el) => (el.hidden = k !== v)));
+      const need = Boolean(v) && v !== "ACCEPT"; // chỉ kết luận Đạt mới không cần lý do
+      reason.classList.toggle("need", need);
+      reason.firstChild.textContent = need ? "Lý do *" : "Lý do";
+    };
     const pick = select(finalOptions(draft.final), draft.final ?? "", { data: { c: "final" }, onchange: async () => {
       show(pick.value);
       // Lưu số liệu trước, rồi mới gắn kết luận vào đúng kết quả vừa tính.
@@ -347,7 +356,7 @@ export async function recordPage(main, id) {
       changed();
     } });
     show(draft.final);
-    return h("div", {}, conclusionState, h("div", { class: "fields" }, field("Kết luận của người kiểm tra *", pick), area("reason", "Lý do"), parts.CONDITIONAL, parts.PARTIAL));
+    return h("div", {}, conclusionState, h("div", { class: "fields" }, field("Kết luận của người kiểm tra *", pick), reason, parts.CONDITIONAL, parts.PARTIAL));
   };
 
   const confirms = () => page.confirms.length
@@ -445,11 +454,12 @@ export async function recordPage(main, id) {
     const y = scrollY;
     gone = [];
     const std = page.std;
-    const units = page.units.length ? h("div", { class: "fields" }, page.units.map((u) => field(u.unit ? `Số ${u.unit} có trong lô` : "Số đơn vị có thể lấy mẫu trong lô (nếu biết)", h("input", { type: "text", inputmode: "decimal", value: u.value ?? "", data: { g: "units", k: String(u.key) }, oninput: changed }), `Kế hoạch cần nhiều nhất ${u.n} mẫu.`))) : null;
+    const units = page.units.length ? h("div", { class: "fields" }, page.units.map((u) => field(u.unit ? `Số ${u.unit} có trong lô${page.qty_uom && page.received_qty ? " *" : " (nếu lô tính theo đơn vị khác)"}` : "Số đơn vị có thể lấy mẫu trong lô (nếu biết)", h("input", { type: "text", inputmode: "decimal", value: u.value ?? "", data: { g: "units", k: String(u.key) }, oninput: changed }), `Kế hoạch cần nhiều nhất ${u.n} mẫu.`))) : null;
     fill(main, [
       h("header", { class: "card head" }, h("div", {}, h("h1", {}, `${page.form.code} — ${page.form.title}`), h("p", {}, h("b", {}, page.record), ` · Biểu mẫu phiên bản ${page.form.version} · Lập bởi ${page.author} · ${page.db} `, badge(page.status, page.status_name))),
         h("nav", { class: "buttons" }, h("a", { href: `#/record/${id}/history`, class: "btn plain small" }, "Lịch sử và Revision"), page.revisions.length > 1 ? page.revisions.filter((r) => String(r.id) !== String(id)).map((r) => h("a", { href: `#/record/${r.id}`, class: "btn plain small" }, `${rev(r.rev)}: ${r.status_name}`)) : null)),
       page.data_use === "UAT" ? h("p", { class: "note" }, "Phiếu UAT, không dùng để quyết định lô hàng chính thức.") : null,
+      page.flags.editable ? h("p", { class: "help" }, h("span", { class: "key need" }, "Vàng nhạt, có *"), " bắt buộc nhập trước khi nộp · ", h("span", { class: "key" }, "Trắng"), " không bắt buộc · ", h("span", { class: "key auto" }, "Xám"), " hệ thống tự điền") : null,
       notices(), groups(), lots(),
       h("section", { class: "card" }, h("h2", {}, "Kết quả kiểm tra"), h("p", { class: std ? "" : "bad" }, std ? ["Tiêu chuẩn: ", h("b", {}, std.label), ` — ${std.name}, hiệu lực từ ${day(std.from)}${std.to ? ` đến ${day(std.to)}` : ""}. Nguồn: ${std.source ?? "—"}`] : page.std_state === "CONFLICT" ? "Có nhiều tiêu chuẩn cùng khớp lô này (xung đột)." : "Chưa có tiêu chuẩn áp dụng cho lô này."), units, samples(),
         page.flags.editable && page.samples.length ? h("p", { class: "help" }, "Enter: mẫu kế tiếp. Mũi tên: di chuyển. Đ: Đạt, K: Không đạt, N: N/A, Delete: xóa. Có thể dán nhiều ô từ Excel.") : null),

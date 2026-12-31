@@ -60,8 +60,9 @@ export const button = (text, work, props = {}) =>
     },
   }, text);
 
+// Nhãn có dấu * là ô bắt buộc nhập: nền vàng nhạt. Ô không bắt buộc: nền trắng.
 export function field(label, input, note) {
-  return h("label", { class: "field" }, h("span", {}, label), input, note ? h("small", {}, note) : null);
+  return h("label", { class: / \*( |$)/.test(label) ? "field need" : "field" }, h("span", {}, label), input, note ? h("small", {}, note) : null);
 }
 
 export const select = (options, value, props = {}) => {
@@ -77,7 +78,7 @@ export function ask({ title, messages = [], choices, text, required = false, clo
     const error = h("p", { class: "bad", role: "alert" });
     let answer = null;
     const dialog = h("dialog", { onclose: () => { dialog.remove(); resolve(answer); } },
-      h("h2", {}, title), messages.map((m) => h("p", {}, m)), text ? field(text, input) : null, error,
+      h("h2", {}, title), messages.map((m) => h("p", {}, m)), text ? field(required ? `${text} *` : text, input) : null, error,
       h("p", { class: "buttons" },
         choices.map(([value, label, kind]) => h("button", { type: "button", class: kind ?? "", onclick: () => {
           if (required && !input.value.trim()) { error.textContent = `${text}: bắt buộc nhập.`; input.focus(); return; }

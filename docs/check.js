@@ -41,15 +41,18 @@ export async function checkPage(main, me) {
     for (const { db, health, error } of states) note(`Đăng nhập thật, ${db.name} nhận ra người dùng`, Boolean(health), error?.message ?? `dung lượng ${health.used_mb} MB`);
     if (states.some((s) => !s.health)) throw new Error("Chưa đọc được đủ hai Database.");
     if (states.some((s) => s.health.stage !== "TEST")) throw new Error("Database không còn ở giai đoạn thử nên không chạy kiểm tra.");
-    if (!states[1].health.core_paired) await must("Ghép đôi DB02 với DB01 và chép danh mục lần đầu", call(DB02, "qaf_sync_start", { p_peer_key: DATABASES[0].key }));
+    if (!states[1].health.core_paired) {
+      const first = await must("Ghép đôi DB02 với DB01", call(DB02, "qaf_sync_start", { p_peer_key: DATABASES[0].key }));
+      note("Chép danh mục lần đầu", first.ready && !first.error, first.error ?? "");
+    }
     if (file.files[0]) {
       const start = performance.now();
       await must("Nạp dữ liệu giả vào DB01 (có tiêu chuẩn QC-BM-05)", loadFake(file.files[0]));
       note("Thời gian nạp và chuyển sang DB02", true, `${((performance.now() - start) / 1000).toFixed(1)} giây`);
     }
-    const state = await must("DB02 lấy danh mục từ DB01 qua mạng", call(DB02, "qaf_sync_now", {}));
-    note("Sau khi đồng bộ không có lỗi", state.ready && !state.error, state.error ?? `phiên bản ${state.no}`);
-    const cmp = await must("So sánh toàn bộ danh mục hai bên", call(DB02, "qaf_sync_now", { p_mode: "COMPARE" }));
+    const state = await must("Gọi DB02 lấy danh mục", call(DB02, "qaf_sync_now", {}));
+    note("DB02 lấy được danh mục từ DB01 qua mạng", state.ready && !state.error, state.error ?? `phiên bản ${state.no}`);
+    const cmp = await must("Gọi DB02 so sánh toàn bộ danh mục", call(DB02, "qaf_sync_now", { p_mode: "COMPARE" }));
     note("Hai bên giống nhau từng bảng", cmp.ready && !cmp.error, cmp.error ?? "");
     states = await healthAll();
     note("Cả hai Database sẵn sàng nhận phiếu mới", order(states).length === 2, states.map((s) => `${s.db.name}: bản ${s.health?.core_no}`).join(", "));

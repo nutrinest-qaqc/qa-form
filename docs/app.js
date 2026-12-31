@@ -23,6 +23,7 @@ function loginPage(note) {
   main.replaceChildren(h("form", { class: "narrow card", onsubmit: async (event) => {
     event.preventDefault();
     go.disabled = true;
+    $("message").replaceChildren(); // bỏ lời báo sai mật khẩu của lần trước
     try {
       await signIn(name.value.trim(), password.value);
       password.value = "";
